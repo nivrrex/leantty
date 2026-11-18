@@ -248,6 +248,34 @@ pub fn reader_body<R: std::io::Read>(
 
 /// 同 `reader_body`，但可选地把"已入队未取走"的条数记到共享计数器
 /// （阶段 4C t3 的 `chan_depth_max` 观测；`mpsc::Receiver` 不暴露 len）。
+/// 阶段 8B O1：读线程统计（仅在 perf 开启时打印；恒定零开销，原子自增）。
+pub mod read_stats {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    pub static COUNT: AtomicU64 = AtomicU64::new(0);
+    pub static SUM: AtomicU64 = AtomicU64::new(0);
+    pub static MAX: AtomicU64 = AtomicU64::new(0);
+
+    pub fn record(n: usize) {
+        COUNT.fetch_add(1, Ordering::Relaxed);
+        SUM.fetch_add(n as u64, Ordering::Relaxed);
+        let mut cur = MAX.load(Ordering::Relaxed);
+        while (n as u64) > cur {
+            match MAX.compare_exchange_weak(cur, n as u64, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => break,
+                Err(v) => cur = v,
+            }
+        }
+    }
+
+    pub fn snapshot() -> (u64, u64, u64) {
+        (
+            COUNT.load(Ordering::Relaxed),
+            SUM.load(Ordering::Relaxed),
+            MAX.load(Ordering::Relaxed),
+        )
+    }
+}
+
 pub fn reader_body_with_depth<R: std::io::Read>(
     reader: &mut R,
     tx: &mpsc::SyncSender<Vec<u8>>,
@@ -269,6 +297,7 @@ pub fn reader_body_with_depth<R: std::io::Read>(
                 if let Some(d) = depth {
                     d.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 }
+                read_stats::record(n);
                 // 入队（阶段 3B 任务 2：有界通道 + 背压，无忙等、无死锁）。
                 //
                 // 死锁场景：通道满时读线程若先阻塞 send 再 wake，则主线程排空后回到
@@ -353,6 +382,13 @@ struct PerfFrames {
     /// 单次迭代内 feed 的总耗时峰值与对应字节数（阶段 4I t3 归因）。
     feed_ms_max: f64,
     feed_bytes_max: u64,
+    /// 阶段 8B O1：累计耗时与计数（用于进程退出前补打一次）。
+    render_us_total: u128,
+    present_us_total: u128,
+    feed_us_total: u128,
+    frames_total: u64,
+    /// 单次迭代排空字节 > 256 KiB 的次数（"大排空"命中数，纯观测）。
+    large_drain_hits: u64,
     /// 写线程队列深度峰值（阶段 4I t3 归因）。
     writer_queued_max: usize,
 }
@@ -1798,15 +1834,30 @@ impl ApplicationHandler for AppHandler {
                     _ => String::new(),
                 };
                 let (loops, wt, we, wp) = self.wake_counts;
+                let (rn, rsum, rmax) = read_stats::snapshot();
+                let rmean = if rn > 0 { rsum as f64 / rn as f64 } else { 0.0 };
+                let (ld, ftot, rtot, ptot, fetot) = self
+                    .perf_frames
+                    .as_ref()
+                    .map(|p| {
+                        (
+                            p.large_drain_hits,
+                            p.frames_total,
+                            p.render_us_total,
+                            p.present_us_total,
+                            p.feed_us_total,
+                        )
+                    })
+                    .unwrap_or((0, 0, 0, 0, 0));
                 eperf!(
-                    "[perf] loop_gap_ms={ms} feed_ms_max={fms:.1} feed_bytes_max={fb} writer_queued_max={wq} frames_window={fw} frames_os={fos} frames_resize={frs} frames_other={fot} loops={loops} wake_timer={wt} wake_event={we} wake_pty={wp}{acq}"
+                    "[perf] loop_gap_ms={ms} feed_ms_max={fms:.1} feed_bytes_max={fb} writer_queued_max={wq} frames_window={fw} frames_os={fos} frames_resize={frs} frames_other={fot} loops={loops} wake_timer={wt} wake_event={we} wake_pty={wp}{acq} read_n={rn} read_mean={rmean:.0} read_max={rmax} large_drain_hits={ld} frames_total={ftot} render_us_total={rtot} present_us_total={ptot} feed_us_total={fetot}"
                 );
                 self.frames_window = (0, 0, 0, 0);
                 self.wake_counts = (0, 0, 0, 0);
                 if let Some(pf) = self.perf_frames.as_mut() {
                     pf.loop_gap_max_us = 0;
                 }
-                self.loop_report_at = Some(now + std::time::Duration::from_secs(5));
+                self.loop_report_at = Some(now + std::time::Duration::from_secs(1));
             }
         }
         // 测试钩子（debug 专有）：预编辑到期清除。必须放在渲染节流之前——静止画面
@@ -1961,6 +2012,12 @@ impl ApplicationHandler for AppHandler {
             }
             // 单次迭代 feed 峰值（只有真的喂过数据才记录）
             if iter_feed_bytes > 0 {
+                if let Some(pf) = self.perf_frames.as_mut() {
+                    pf.feed_us_total += t_feed.elapsed().as_micros();
+                    if iter_feed_bytes > 256 * 1024 {
+                        pf.large_drain_hits += 1;
+                    }
+                }
                 let ms = t_feed.elapsed().as_secs_f64() * 1000.0;
                 if let Some(pf) = self.perf_frames.as_mut() {
                     if ms > pf.feed_ms_max {
@@ -2279,6 +2336,7 @@ impl ApplicationHandler for AppHandler {
                     self.frame_interval = target_interval(self.render_ema_ms.unwrap_or(render_ms));
                     if let Some(pf) = self.perf_frames.as_mut() {
                         pf.render_us.push((render_ms * 1000.0) as u128);
+                        pf.render_us_total += (render_ms * 1000.0) as u128;
                     }
                     // GPU 后端：render() 已把这一帧直接 present 到窗口 surface，
                     // 没有脏区拷贝步骤（surface 纹理内容不保留，每帧整帧重绘）。
@@ -2373,7 +2431,10 @@ impl ApplicationHandler for AppHandler {
                                 buffer.present_with_damage(&rects)
                             };
                             if let Some(pf) = self.perf_frames.as_mut() {
-                                pf.present_us.push(t_present.elapsed().as_micros());
+                                let _pres = t_present.elapsed().as_micros();
+                            pf.present_us.push(_pres);
+                            pf.present_us_total += _pres;
+                            pf.frames_total += 1;
                                 pf.interval_ms = prev_render
                                     .map(|t| now.duration_since(t).as_millis() as u64)
                                     .unwrap_or(0);

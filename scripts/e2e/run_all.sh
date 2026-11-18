@@ -3081,6 +3081,25 @@ else
     fi
 fi
 
+# case78（阶段 8B O1）：perf 输出默认关闭；开启后即使短命令也能看到统计行。
+if [ ! -x "$LEANTTY_REL" ]; then
+    echo "FAIL case78-perf-opt-in (缺 release 二进制)"; FAIL=$((FAIL+1))
+else
+    W78="$OUT/case78"; mkdir -p "$W78"
+    printf '[renderer]\nbackend = "cpu"\n[window]\ndimensions = { columns = 80, lines = 24 }\n' > "$W78/c.toml"
+    "$LEANTTY_REL" --config-file "$W78/c.toml" -e sh -c 'seq 1 300; sleep 2' >/dev/null 2>"$W78/off.err"
+    LEANTTY_PERF_FRAMES=1 "$LEANTTY_REL" --config-file "$W78/c.toml" -e sh -c 'seq 1 300; sleep 2' >/dev/null 2>"$W78/on.err"
+    OFF=$(grep -c "loop_gap_ms" "$W78/off.err" || true)
+    ON=$(grep -c "loop_gap_ms" "$W78/on.err" || true)
+    OFF_LINES=$(grep -c '' "$W78/off.err" || true)
+    echo "  [c78] 默认输出行数=$OFF_LINES（期望 0）、perf 统计行=$ON（期望 ≥1）"
+    if [ "${OFF_LINES:-0}" -eq 0 ] && [ "${ON:-0}" -ge 1 ]; then
+        echo "PASS case78-perf-opt-in"; PASS=$((PASS+1))
+    else
+        echo "FAIL case78-perf-opt-in (default=$OFF_LINES perf=$ON)"; FAIL=$((FAIL+1))
+    fi
+fi
+
 # GPU 后端轮（阶段 4B t5）：backend=gpu/auto 的窗口冒烟、GPU vs CPU 截图阈值对拍、
 # 无 ICD 回落与非零退出两条边界。dump 依赖用例在 GPU 轮不适用（见脚本头注释）。
 GPU_ROUND_LOG="$OUT/gpu-round.log"

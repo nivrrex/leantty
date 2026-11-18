@@ -551,3 +551,7 @@
 - 阶段 8A P1（已验证事实）：`:99` 上子进程自计时、5 次取中位：`tree`（20k 条目）leantty 253ms vs alacritty 187ms（1.35×）；`cat`（25MB）leantty 942ms vs alacritty 657ms（1.43×），loadavg 1.28。**"慢一倍"未复现**；leantty 的 cat 方差更大（655–1215ms）。
 - 阶段 8A P2（已验证事实）：本次 perf 日志仅 1 条统计行，因为 `-e` 的子进程结束即关窗，app 生命周期≈子进程时长，5 秒/50 帧打点来不及触发 → 现有粒度无法覆盖秒级吞吐窗口。
 - 阶段 8A P3（待验证假设）：差距候选为 ①`about_to_wait` 单次排空字节过多导致偶发长帧、②帧节流模型与 alacritty 不同、③VT 解析与渲染同线程争用；各自最小修法与预估收益已写入 PHASE8A，**未实施**，等用户裁定。
+- 阶段 8B O1（已验证事实）：perf 统计周期由 5 秒改为 1 秒；统计行新增 `read_n/read_mean/read_max`、`large_drain_hits`、`frames_total/render_us_total/present_us_total/feed_us_total`；读线程统计为原子计数，默认（未设 `LEANTTY_PERF_FRAMES`）stderr 为 0 行，开启后短命令也有统计行；新增 e2e case78；黄金哈希不变。
+- 阶段 8B O2（已验证事实）：70,000 目录 / 126,000 文件的 `tree` 与 25 MB `cat`，输出到终端、`shell.args` 保活、各 5 次：leantty 2684 ms vs alacritty 2519 ms（**1.07×**）；`cat` 690 ms vs 703 ms（**0.98×**）；loadavg 1.65。首轮把 stdout 重定向到 /dev/null（tree 1.5 s / cat 6–10 ms）测的是文件系统遍历，已判定无效并重测。用户桌面的 1.18× 在本环境未复现到 1.3× 以上。
+- 阶段 8B O3（已验证事实，单轮 1 秒统计）：`read_n=106810 read_mean=243 read_max=4096 large_drain_hits=2 frames_total=34 render_us_total=444665 present_us_total=183149 feed_us_total=102899`；渲染累计耗时最大，大排空仅 2 次 → 单次排空不是主因；候选修法（降每帧成本/提高帧率上限/合并小读）与预估收益为**估计值，未实施**。
+- 阶段 8B O4（已验证事实）：alacritty 的 Ctrl+拖选为**块选**（PRIMARY 得 `bbbb\ncccc`）；按要求只报告、未实现。
