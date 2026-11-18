@@ -2432,9 +2432,9 @@ impl ApplicationHandler for AppHandler {
                             };
                             if let Some(pf) = self.perf_frames.as_mut() {
                                 let _pres = t_present.elapsed().as_micros();
-                            pf.present_us.push(_pres);
-                            pf.present_us_total += _pres;
-                            pf.frames_total += 1;
+                                pf.present_us.push(_pres);
+                                pf.present_us_total += _pres;
+                                pf.frames_total += 1;
                                 pf.interval_ms = prev_render
                                     .map(|t| now.duration_since(t).as_millis() as u64)
                                     .unwrap_or(0);
