@@ -1564,7 +1564,10 @@ impl ApplicationHandler for AppHandler {
                     self.next_frame_origin = 1; // OS 触发
                 }
             }
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => {
+                self.final_perf_summary();
+                event_loop.exit()
+            }
             WindowEvent::ScaleFactorChanged {
                 scale_factor,
                 mut inner_size_writer,
@@ -1809,7 +1812,13 @@ impl ApplicationHandler for AppHandler {
             }
             self.last_loop_at = Some(now);
             // 每 5 秒独立输出一次（不依赖 50 帧窗口；画面静止时也能观测到停顿）。
-            if self.loop_report_at.is_none_or(|t| now >= t) {
+            let active = self
+                .perf_frames
+                .as_ref()
+                .map(|p| p.feed_bytes > 0 || p.frames_total > 0)
+                .unwrap_or(false)
+                || self.wake_counts.0 > 1;
+            if self.loop_report_at.is_none_or(|t| now >= t) && active {
                 let ms = self
                     .perf_frames
                     .as_ref()
@@ -2086,7 +2095,10 @@ impl ApplicationHandler for AppHandler {
         if let Some(pty) = self.pty.as_mut() {
             self.last_liveness_check = Some(Instant::now());
             match pty.try_wait() {
-                Ok(Some(_status)) => event_loop.exit(),
+                Ok(Some(_status)) => {
+                    self.final_perf_summary();
+                    event_loop.exit()
+                }
                 Ok(None) => {}
                 Err(e) => {
                     eprintln!("try_wait: {}", e);
@@ -2536,6 +2548,28 @@ impl AppHandler {
     ///
     /// `timer_at` 为本帧已确定的其它定时到期时刻（渲染节流目标、debug 钩子）；存活检查
     /// 到期时刻在此处按当前时间重新计算，避免用到陈旧的过期值。
+    /// 阶段 8B R2：进程退出前补打一次累计统计行（仅在 perf 开启时输出）。
+    fn final_perf_summary(&self) {
+        if !perf_on() {
+            return;
+        }
+        let Some(p) = self.perf_frames.as_ref() else {
+            return;
+        };
+        let (rn, rsum, rmax) = read_stats::snapshot();
+        let rmean = if rn > 0 { rsum as f64 / rn as f64 } else { 0.0 };
+        let (loops, wt, we, wp) = self.wake_counts;
+        eperf!(
+            "[perf] final read_n={rn} read_mean={rmean:.0} read_max={rmax} large_drain_hits={} frames_total={} render_us_total={} present_us_total={} feed_us_total={} coalesced={} loops={loops} wake_timer={wt} wake_event={we} wake_pty={wp}",
+            p.large_drain_hits,
+            p.frames_total,
+            p.render_us_total,
+            p.present_us_total,
+            p.feed_us_total,
+            p.coalesced
+        );
+    }
+
     fn finish_wake(
         &mut self,
         event_loop: &winit::event_loop::ActiveEventLoop,

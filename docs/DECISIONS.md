@@ -555,3 +555,6 @@
 - 阶段 8B O2（已验证事实）：70,000 目录 / 126,000 文件的 `tree` 与 25 MB `cat`，输出到终端、`shell.args` 保活、各 5 次：leantty 2684 ms vs alacritty 2519 ms（**1.07×**）；`cat` 690 ms vs 703 ms（**0.98×**）；loadavg 1.65。首轮把 stdout 重定向到 /dev/null（tree 1.5 s / cat 6–10 ms）测的是文件系统遍历，已判定无效并重测。用户桌面的 1.18× 在本环境未复现到 1.3× 以上。
 - 阶段 8B O3（已验证事实，单轮 1 秒统计）：`read_n=106810 read_mean=243 read_max=4096 large_drain_hits=2 frames_total=34 render_us_total=444665 present_us_total=183149 feed_us_total=102899`；渲染累计耗时最大，大排空仅 2 次 → 单次排空不是主因；候选修法（降每帧成本/提高帧率上限/合并小读）与预估收益为**估计值，未实施**。
 - 阶段 8B O4（已验证事实）：alacritty 的 Ctrl+拖选为**块选**（PRIMARY 得 `bbbb\ncccc`）；按要求只报告、未实现。
+- 阶段 8B R1（已验证事实）：`case39` 自身设置 `LEANTTY_PERF_FRAMES=1`（`run_all.sh:1758`），其测量窗口内必然有统计行；1 秒周期把该窗口的写次数由 ~2 提到 ~10。
+- 阶段 8B R2（已验证事实）：统计行改为"本周期有活动才打印"（`feed_bytes>0 || frames_total>0 || loops>1`）并新增退出前补打累计行 `[perf] final …`；周期仍 1 秒、字段未变、默认（无开关）仍 0 行。
+- 阶段 8B R2 结果（已验证事实）：单次完整 e2e（loadavg 1.4–1.6）`case38` PASS（gap=99ms，改善自 105ms）、`case51` 3/3 PASS、`case78` PASS，但 `case39` 仍 FAIL（bytes 精确 7280000/7280000，gap=110ms ≥ 100ms 阈值）→ 按红线不改阈值、不打 tag。
