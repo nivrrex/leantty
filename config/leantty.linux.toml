@@ -5,6 +5,12 @@
 # or pass it explicitly:
 #   leantty --config-file /path/to/leantty.toml
 #
+# Search order (same as leantty-zig):
+#   1. --config-file <path>
+#   2. LEANTTY_CONFIG
+#   3. $XDG_CONFIG_HOME/leantty/leantty.toml  (fallback: $HOME/.config/...)
+#   4. leantty.toml next to the executable (portable package)
+#
 # Every line below is a supported key with its default value. Commented-out lines show
 # the default; uncomment and change to override. Unknown keys are reported on stderr and
 # ignored; invalid values fall back to the default with a warning.
@@ -29,6 +35,11 @@ multiplier = 10
 # Let the wheel send arrow keys while an application uses the alternate screen.
 alt_screen_scroll = true
 
+[general]
+# Reload this file when it changes on disk (colours, font, bindings, ...).
+# Window dimensions, scrollback size and the shell command still need a restart.
+live_config_reload = true
+
 [font]
 # Font size in points.
 size = 13.0
@@ -40,6 +51,10 @@ bold_italic = { family = "DejaVu Sans Mono", style = "Bold Italic" }
 # Fallback fonts, tried in order for characters the primary font lacks (e.g. CJK).
 # They load in the background; missing glyphs show as boxes until they are ready.
 fallback = [ { family = "Noto Sans CJK SC", style = "Regular" } ]
+# Synthesize bold when the family has no Bold face (many CJK fonts ship one weight only).
+# Without this, SGR 1 renders exactly like SGR 0 and bold text disappears.
+# Set to false to match alacritty, which does no synthetic bold.
+synthetic_bold = true
 # Antialiasing mode: "grayscale" or "subpixel".
 antialiasing = "grayscale"
 # Subpixel layout when antialiasing = "subpixel": "rgb" or "bgr".

@@ -236,6 +236,16 @@ pub struct RendererConfig {
     pub backend: Backend,
 }
 
+/// `[general]` 段（与 alacritty 0.13+ 同名）。
+#[derive(Debug, Clone, Copy)]
+pub struct GeneralConfig {
+    /// 配置文件改动后是否自动重新加载（`general.live_config_reload`，默认 true）。
+    ///
+    /// 语义与 alacritty / leantty-zig 一致：只热替换"运行期能换掉"的部分
+    /// （配色、字体、绑定、选区/滚动参数等）；行列数、scrollback 上限、启动命令需要重启。
+    pub live_config_reload: bool,
+}
+
 /// 字体配置。
 #[derive(Debug, Clone)]
 pub struct FontSettings {
@@ -251,6 +261,12 @@ pub struct FontSettings {
     pub hinting: bool,
     /// 文字对比度（抗锯齿覆盖率→alpha 映射）。
     pub text_gamma: f32,
+    /// 缺少粗体面时是否合成粗体（`font.synthetic_bold`，默认 true）。
+    ///
+    /// 缺省 true 与 leantty-zig 的 `[font] synthetic_bold` 一致：单字重字体（很多 CJK 字体、
+    /// 部分等宽字体）没有 Bold 面，若不做合成，SGR 1 与 SGR 0 渲染完全相同，"粗体"等于丢失。
+    /// 设 false 可回到 alacritty 的行为（alacritty 不做合成粗体）。
+    pub synthetic_bold: bool,
 }
 
 /// 选择配置。
@@ -321,6 +337,8 @@ pub struct KeyboardConfig {
 /// 顶层配置（强类型输出）。
 #[derive(Debug, Clone)]
 pub struct Config {
+    /// `[general]` 段。
+    pub general: GeneralConfig,
     pub window: WindowConfig,
     pub scrolling: ScrollingConfig,
     pub terminal: TerminalConfig,
@@ -356,6 +374,9 @@ impl Default for Config {
                 alt_screen_scroll: true,
             },
             terminal: TerminalConfig { shell: None },
+            general: GeneralConfig {
+                live_config_reload: true,
+            },
             font: FontSettings {
                 size: 14.0,
                 normal: FontSpec {
@@ -379,6 +400,7 @@ impl Default for Config {
                 subpixel: Subpixel::None,
                 hinting: false,
                 text_gamma: 1.0,
+                synthetic_bold: true,
             },
             selection: SelectionConfig {
                 save_to_clipboard: true,
@@ -505,27 +527,129 @@ pub fn app_name() -> String {
 /// Windows `%APPDATA%\<app>\<app>.toml`。
 pub fn default_config_path() -> Result<PathBuf, Error> {
     let name = app_name();
-    #[cfg(target_os = "windows")]
-    let base = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .ok_or_else(|| Error::Path("APPDATA 未设置".to_string()))?;
-    #[cfg(not(target_os = "windows"))]
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-        .ok_or_else(|| Error::Path("XDG_CONFIG_HOME 与 HOME 均未设置".to_string()))?;
+    let base = config_base_dir().ok_or_else(|| {
+        Error::Path("XDG_CONFIG_HOME / APPDATA / USERPROFILE / HOME 均未设置".to_string())
+    })?;
     Ok(base.join(&name).join(format!("{}.toml", name)))
 }
 
-/// 配置文件路径优先级：命令行 > LEANTTY_CONFIG 环境变量 > 默认路径。
-pub fn resolve_config_path(cli: Option<PathBuf>) -> Result<PathBuf, Error> {
+/// 各平台的配置基准目录（不含 `<app>/<app>.toml`）。
+///
+/// 顺序与 leantty-zig 一致（`src/main.zig::configPath`）：
+/// `XDG_CONFIG_HOME` → （Windows）`APPDATA` → （Windows）`USERPROFILE\.config` → `HOME/.config`。
+/// Windows 没有 HOME 也没有 XDG_CONFIG_HOME（cmd.exe 下两者都为空），只认 APPDATA 会让
+/// 便携/最小环境读不到配置。
+fn config_base_dir() -> Option<PathBuf> {
+    if let Some(v) = std::env::var_os("XDG_CONFIG_HOME")
+        && !v.is_empty()
+    {
+        return Some(PathBuf::from(v));
+    }
+    #[cfg(windows)]
+    {
+        if let Some(v) = std::env::var_os("APPDATA")
+            && !v.is_empty()
+        {
+            return Some(PathBuf::from(v));
+        }
+        if let Some(v) = std::env::var_os("USERPROFILE")
+            && !v.is_empty()
+        {
+            return Some(PathBuf::from(v).join(".config"));
+        }
+    }
+    if let Some(v) = std::env::var_os("HOME")
+        && !v.is_empty()
+    {
+        return Some(PathBuf::from(v).join(".config"));
+    }
+    None
+}
+
+/// 便携配置候选：可执行文件同目录。
+///
+/// 顺序：先 `leantty.toml`（**与 leantty-zig 同名**，用户把二进制改名成 `leantty-rust.exe` 时
+/// 仍然认这个文件——0.2.16 之前这里用 `<argv0>.toml`，改名后就读不到旁边的配置了），
+/// 再 `<app>.toml`（本程序自己的命名习惯，保持兼容）。
+pub fn portable_config_candidates() -> Vec<PathBuf> {
+    let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(std::path::Path::to_path_buf))
+    else {
+        return Vec::new();
+    };
+    let mut v = vec![dir.join("leantty.toml")];
+    let named = dir.join(format!("{}.toml", app_name()));
+    if !v.contains(&named) {
+        v.push(named);
+    }
+    v
+}
+
+/// 平台默认位置的候选（按优先级）：`<base>/<app>/<app>.toml`，再 `<base>/leantty/leantty.toml`
+/// （Zig 版一直用的是后者，用户从 Zig 版迁移过来时能直接复用同一份配置）。
+pub fn default_config_candidates() -> Vec<PathBuf> {
+    let Some(base) = config_base_dir() else {
+        return Vec::new();
+    };
+    let name = app_name();
+    let mut v = vec![base.join(&name).join(format!("{}.toml", name))];
+    let canonical = base.join("leantty").join("leantty.toml");
+    if !v.contains(&canonical) {
+        v.push(canonical);
+    }
+    v
+}
+
+/// 配置文件路径选择（纯函数，便于测试各种组合）。
+///
+/// 优先级与 leantty-zig 一致：
+/// 1. 命令行 `--config-file`（即使不存在也用：显式指定时读失败会直接报错退出）；
+/// 2. `LEANTTY_CONFIG`（空值视为未设置）；
+/// 3. 平台默认候选里**第一个存在的**；
+/// 4. 可执行文件同目录的便携候选里**第一个存在的**；
+/// 5. 都没有：交回第一个默认候选（让启动日志能说"读不到该文件"），
+///    连默认基准目录都没有时退到第一个便携候选，再没有才报错。
+pub fn choose_config_path(
+    cli: Option<PathBuf>,
+    env_path: Option<PathBuf>,
+    defaults: &[PathBuf],
+    portables: &[PathBuf],
+) -> Result<PathBuf, Error> {
     if let Some(p) = cli {
         return Ok(p);
     }
-    if let Ok(v) = std::env::var("LEANTTY_CONFIG") {
-        return Ok(PathBuf::from(v));
+    if let Some(p) = env_path {
+        return Ok(p);
     }
-    default_config_path()
+    if let Some(p) = defaults.iter().find(|p| p.is_file()) {
+        return Ok(p.clone());
+    }
+    if let Some(p) = portables.iter().find(|p| p.is_file()) {
+        return Ok(p.clone());
+    }
+    if let Some(p) = defaults.first() {
+        return Ok(p.clone());
+    }
+    if let Some(p) = portables.first() {
+        return Ok(p.clone());
+    }
+    Err(Error::Path(
+        "XDG_CONFIG_HOME / APPDATA / USERPROFILE / HOME 均未设置".to_string(),
+    ))
+}
+
+/// 配置文件路径优先级：命令行 > `LEANTTY_CONFIG` > 平台默认（存在的第一个）> 便携配置。
+pub fn resolve_config_path(cli: Option<PathBuf>) -> Result<PathBuf, Error> {
+    let env_path = std::env::var_os("LEANTTY_CONFIG")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    choose_config_path(
+        cli,
+        env_path,
+        &default_config_candidates(),
+        &portable_config_candidates(),
+    )
 }
 
 // —— 未知字段检查（带路径警告，不静默忽略）——
@@ -553,6 +677,8 @@ const KNOWN: &[&str] = &[
     "terminal.shell.program",
     "terminal.shell.args",
     "font",
+    "general",
+    "general.live_config_reload",
     "font.size",
     "font.normal",
     "font.normal.family",
@@ -566,6 +692,7 @@ const KNOWN: &[&str] = &[
     "font.bold_italic",
     "font.bold_italic.family",
     "font.bold_italic.style",
+    "font.synthetic_bold",
     "font.fallback",
     "font.fallback[].family",
     "font.fallback[].style",
@@ -882,6 +1009,12 @@ fn parse_config(v: &toml::Value, w: &mut Warnings) -> Config {
         }
     }
 
+    if let Some(g) = table(root, "general", "root", w)
+        && let Some(b) = bool_field(g, "live_config_reload", "general", w)
+    {
+        c.general.live_config_reload = b;
+    }
+
     if let Some(t) = table(root, "font", "root", w) {
         if let Some(s) = f32_field(t, "size", "font", 0.0, 100.0, w) {
             if s > 0.0 {
@@ -901,6 +1034,9 @@ fn parse_config(v: &toml::Value, w: &mut Warnings) -> Config {
         }
         if let Some(f) = font_spec_field(t, "bold_italic", "font", w) {
             c.font.bold_italic = f;
+        }
+        if let Some(b) = bool_field(t, "synthetic_bold", "font", w) {
+            c.font.synthetic_bold = b;
         }
         if let Some(fb) = parse_fallback(t, w) {
             c.font.fallback = fb;

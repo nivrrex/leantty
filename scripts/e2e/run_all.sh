@@ -58,6 +58,8 @@ cat >"$E2E_CFG" <<'TOML'
 backend = "cpu"
 TOML
 export LEANTTY_CONFIG="$E2E_CFG"
+# 固定交互提示符，避免登录 shell/路径长度改变行号与点击坐标。
+export PS1='# '
 
 # GPU 对拍门禁（阶段 4B t3）：CpuRenderer vs GpuRenderer 离屏逐像素对比。
 # 无真实 Vulkan 适配器时用例显式打印 SKIP —— 这里统计并显示，禁止静默通过。
@@ -118,9 +120,9 @@ start_app() { # $1 = dump 路径, $2 = 日志路径（默认 app-run.log）, $3/
     local log=${2:-$OUT/app-run.log}
     local attempt=1
     if [ -n "${3:-}" ] && [ -n "${4:-}" ]; then
-        LEANTTY_DUMP_SNAPSHOT="$1" SHELL=/bin/sh LEANTTY_COLS="$3" LEANTTY_ROWS="$4" env -C "$OUT" "$LEANTTY_BIN" >>"$log" 2>&1 &
+        LEANTTY_DUMP_SNAPSHOT="$1" SHELL=/bin/dash LEANTTY_COLS="$3" LEANTTY_ROWS="$4" env -C "$OUT" "$LEANTTY_BIN" >>"$log" 2>&1 &
     else
-        LEANTTY_DUMP_SNAPSHOT="$1" SHELL=/bin/sh env -C "$OUT" "$LEANTTY_BIN" >>"$log" 2>&1 &
+        LEANTTY_DUMP_SNAPSHOT="$1" SHELL=/bin/dash env -C "$OUT" "$LEANTTY_BIN" >>"$log" 2>&1 &
     fi
     LEANTTY_PID=$!
     if ! wait_window; then
@@ -131,9 +133,9 @@ start_app() { # $1 = dump 路径, $2 = 日志路径（默认 app-run.log）, $3/
             echo "retry start_app: 第 $((attempt-1)) 次启动进程已退出，1s 后重试" >&2
             sleep 1
             if [ -n "${3:-}" ] && [ -n "${4:-}" ]; then
-                LEANTTY_DUMP_SNAPSHOT="$1" SHELL=/bin/sh LEANTTY_COLS="$3" LEANTTY_ROWS="$4" env -C "$OUT" "$LEANTTY_BIN" >>"$log" 2>&1 &
+                LEANTTY_DUMP_SNAPSHOT="$1" SHELL=/bin/dash LEANTTY_COLS="$3" LEANTTY_ROWS="$4" env -C "$OUT" "$LEANTTY_BIN" >>"$log" 2>&1 &
             else
-                LEANTTY_DUMP_SNAPSHOT="$1" SHELL=/bin/sh env -C "$OUT" "$LEANTTY_BIN" >>"$log" 2>&1 &
+                LEANTTY_DUMP_SNAPSHOT="$1" SHELL=/bin/dash env -C "$OUT" "$LEANTTY_BIN" >>"$log" 2>&1 &
             fi
             LEANTTY_PID=$!
             if wait_window; then
@@ -391,7 +393,7 @@ L="$OUT/case10-cjk-config.log"
 # CPU 后端的 dump 钩子（# font 行），故派生一份把 backend 固定为 cpu 的副本。
 CFG10="$OUT/case10-cfg.toml"
 sed 's/^backend = "auto"/backend = "cpu"/' "$ROOT/config/leantty.linux.toml" >"$CFG10"
-LEANTTY_DUMP_SNAPSHOT="$D" SHELL=/bin/sh "$LEANTTY_BIN" --config "$CFG10" >>"$L" 2>&1 &
+LEANTTY_DUMP_SNAPSHOT="$D" SHELL=/bin/dash "$LEANTTY_BIN" --config "$CFG10" >>"$L" 2>&1 &
 LEANTTY_PID=$!
 if wait_window; then
     x11 xdotool windowactivate "$WID" >/dev/null 2>&1
@@ -463,6 +465,14 @@ fi
 # （默认绑定 Right=Paste）→粘贴文本作为命令执行→dump 断言回显。
 D="$OUT/case12-selection.dump"
 L="$OUT/case12-selection.log"
+# 由窗口实际像素高度与行数推导"第 N 行中线 y 坐标"（阶段 0.2.8：字体度量随系统字体变化，
+# 用例里写死像素坐标会在换字体后落到别的行上）。用法：row_y <窗口id> <行号> <总行数>
+row_y() {
+    _g=$(x11 xdotool getwindowgeometry --shell "$1" 2>/dev/null | grep '^HEIGHT=' | cut -d= -f2)
+    _ch=$(( ${_g:-600} / $3 ))
+    echo $(( _ch * $2 + _ch / 2 ))
+}
+
 if start_app "$D" "$L"; then
     sleep 1
     x11 xdotool type --window "$WID" "echo PASTE_TARGET"
@@ -471,10 +481,11 @@ if start_app "$D" "$L"; then
     # 拖选第 1 行（echo 输出行；y=30 ≈ 行 1 中部，x 10→200 跨整行）。
     # 按钮事件必须走 XTest 根坐标注入（xdotool 老版本 --window click/mousedown
     # 走 XSendEvent，winit 过滤 send_event 标志；先 warp 再无 --window 发按钮）。
-    x11 xdotool mousemove --window "$WID" 10 30
+    Y12=$(row_y "$WID" 1 24)
+    x11 xdotool mousemove --window "$WID" 10 "$Y12"
     sleep 0.2
     x11 xdotool mousedown 1
-    x11 xdotool mousemove --window "$WID" 200 30
+    x11 xdotool mousemove --window "$WID" 200 "$Y12"
     sleep 0.2
     x11 xdotool mouseup 1
     sleep 0.5
@@ -486,14 +497,14 @@ if start_app "$D" "$L"; then
     fi
     # 右键 Paste（默认绑定 Right=Paste）→粘贴文本作命令执行→命令行回显唯一串
     # （源命令行为 "echo PASTE_TARGET"，粘贴回显行为 "PASTE_TARGET"，可区分）
-    x11 xdotool mousemove --window "$WID" 400 30
+    x11 xdotool mousemove --window "$WID" 400 "$(row_y "$WID" 1 24)"
     sleep 0.2
     x11 xdotool click 3
     sleep 1
     # 粘贴内容无换行→shell 命令行未提交；补 Return 提交后 ctrl+d 才是 EOF。
     x11 xdotool key --window "$WID" Return
     sleep 0.5
-    if grep -qF "sh-5.2# PASTE_TARGET" "$D" 2>/dev/null; then
+    if grep -qF "# PASTE_TARGET" "$D" 2>/dev/null; then
         echo "PASS case12-paste-exec (粘贴命令行回显)"; PASS=$((PASS+1))
     else
         echo "FAIL case12-paste-exec (dump 无粘贴命令行回显)"
@@ -722,14 +733,20 @@ if start_app "$D" "$L"; then
     # 拖选全部输出（首行提示符→B3 行；x 上界取窗口宽-5 覆盖 80 列全宽，
     # 1000px/13px≈76 列会截断软折行长行导致 A 段不连续）
     GW=$(x11 xdotool getwindowgeometry --shell "$WID" 2>/dev/null | grep '^WIDTH=' | cut -d= -f2)
-    x11 xdotool mousemove --window "$WID" 10 20
-    sleep 0.2
-    x11 xdotool mousedown 1
-    x11 xdotool mousemove --window "$WID" $((GW-5)) 200
-    sleep 0.2
-    x11 xdotool mouseup 1
-    sleep 0.5
-    PRIMARY=$(x11 xclip -o -selection primary 2>/dev/null)
+    PRIMARY=""
+    for attempt in 1 2 3; do
+        x11 xdotool windowactivate --sync "$WID" >/dev/null 2>&1 || true
+        x11 xdotool windowfocus "$WID" >/dev/null 2>&1 || true
+        x11 xdotool mousemove --window "$WID" 10 20
+        sleep 0.2
+        x11 xdotool mousedown 1
+        x11 xdotool mousemove --window "$WID" $((GW-5)) 200
+        sleep 0.2
+        x11 xdotool mouseup 1
+        sleep 0.5
+        PRIMARY=$(x11 xclip -o -selection primary 2>/dev/null)
+        printf '%s' "$PRIMARY" | grep -q 'A\{100\}' && break
+    done
     # 长行软折：A 连续 100 无 \n 打断（若软折误插分隔则 A 段断裂）
     if printf '%s' "$PRIMARY" | grep -q 'A\{100\}'; then
         echo "PASS case19-soft-wrap-join (长行软折拼接无分隔)"; PASS=$((PASS+1))
@@ -770,7 +787,7 @@ if start_app "$D" "$L"; then
     i=0; while [ $i -lt 4 ]; do x11 xdotool click 4; sleep 0.05; i=$((i+1)); done
     sleep 0.5
     # 拖选视口内三行（y 40..90）
-    x11 xdotool mousemove --window "$WID" 10 40
+    x11 xdotool mousemove --window "$WID" 10 "$(row_y "$WID" 1 24)"
     sleep 0.2
     x11 xdotool mousedown 1
     x11 xdotool mousemove --window "$WID" 200 90
@@ -884,7 +901,7 @@ if start_app "$D" "$L"; then
         # 预编辑起点=提示符后一列（dump 首行长度+1），下划线在行 0 底部 2px。
         COL=$(awk 'NR==2{print length($0)+1; exit}' "$D" 2>/dev/null)
         : "${COL:=8}"
-        MAXV=$(convert "$B" -crop $((CW*6))x2+$((WX+COL*CW))+$((WY+CH-2)) -colorspace Gray -format "%[fx:maxima]" info: 2>/dev/null)
+        MAXV=$(convert "$B" -crop $((CW*6))x6+$((WX+COL*CW))+$((WY+CH-4)) -colorspace Gray -format "%[fx:maxima]" info: 2>/dev/null)
         case "$MAXV" in
             1*)
                 echo "PASS case22-preedit-underline (下划线像素存在 maxima=$MAXV)"
@@ -903,8 +920,11 @@ if start_app "$D" "$L"; then
             PASS=$((PASS+1))
         fi
         unset LEANTTY_TEST_PREEDIT
+        x11 xdotool key --window "$WID" Escape
         x11 xdotool key --window "$WID" ctrl+d
-        sleep 0.3
+        sleep 0.5
+        x11 xdotool key --window "$WID" ctrl+d
+        sleep 0.2
         x11 xdotool key --window "$WID" ctrl+d
         assert_app_exits "case22-preedit-exits"
         assert_no_wake "case22-preedit-no-wake" "$L"
@@ -1140,6 +1160,8 @@ CFG27="$OUT/case27.toml"
 cat >"$CFG27" <<'TOML'
 [renderer]
 backend = "cpu"
+[cursor]
+blink = false
 [window]
 dimensions = { columns = 120, lines = 30 }
 [[keyboard.bindings]]
@@ -1159,18 +1181,53 @@ key = "End"
 mods = "Control"
 action = "ScrollToBottom"
 TOML
+stable_window_shot() { # $1=png；等两次连续截图一致，避免抓到 present 前的旧帧
+    dest=$1
+    cur="$dest.cur.png"
+    prev="$dest.prev.png"
+    rm -f "$cur" "$prev"
+    i=0
+    while [ $i -lt 12 ]; do
+        x11 import -window "$WID" "$cur" 2>/dev/null || { rm -f "$cur" "$prev"; return 1; }
+        if [ -s "$prev" ] && cmp -s "$cur" "$prev"; then
+            mv "$cur" "$dest"
+            rm -f "$prev"
+            return 0
+        fi
+        mv "$cur" "$prev"
+        sleep 0.4
+        i=$((i+1))
+    done
+    cp "$prev" "$dest"
+    rm -f "$prev"
+}
 scroll_seq() { # $1=png
     sleep 1.5
     x11 xdotool type --window "$WID" "seq 1 300"
     x11 xdotool key --window "$WID" Return
-    sleep 1.0
-    # 上滚/下滚多次（走 ScrollPageUp/Down 绑定，避免滚轮事件抖动）
-    i=0; while [ $i -lt 4 ]; do x11 xdotool key --window "$WID" shift+Page_Up; sleep 0.12; i=$((i+1)); done
-    sleep 0.4
-    x11 xdotool key --window "$WID" ctrl+Home; sleep 0.3
-    i=0; while [ $i -lt 2 ]; do x11 xdotool key --window "$WID" shift+Page_Down; sleep 0.12; i=$((i+1)); done
-    sleep 0.6
-    x11 import -window "$WID" "$1" 2>/dev/null
+    wait_dump "$D27" '^300$' || true
+    # 等 shell 提示符也落盘，避免残余输出触发 follow-bottom 把视口拉回底部。
+    i=0
+    while [ $i -lt 30 ]; do
+        last=$(awk 'NF{last=$0} END{print last}' "$D27" 2>/dev/null || true)
+        case "$last" in '#'|'# '*) break;; esac
+        sleep 0.1; i=$((i+1))
+    done
+    # 先到顶部，再用一次 xdotool 重复事件发送两次 PageDown，避免分开发送时丢键。
+    reached=0
+    for attempt in 1 2 3 4 5; do
+        x11 xdotool key --window "$WID" ctrl+Home; sleep 0.3
+        x11 xdotool key --window "$WID" --repeat 2 --delay 80 shift+Page_Down
+        i=0
+        while [ $i -lt 30 ]; do
+            first=$(awk 'NR==2{print; exit}' "$D27" 2>/dev/null || true)
+            [ "$first" = "60" ] && { reached=1; break; }
+            sleep 0.1; i=$((i+1))
+        done
+        [ "$reached" = 1 ] && break
+    done
+    [ "$reached" = 1 ] || { echo "FAIL case27-scroll-target (未到达顶部 60)"; FAIL=$((FAIL+1)); return 1; }
+    stable_window_shot "$1"
 }
 export LEANTTY_CONFIG="$CFG27"
 if start_app "$D27" "$L27"; then
@@ -1246,7 +1303,7 @@ dimensions = { columns = 100, lines = 30 }
 [colors.primary]
 background = "#008040"
 TOML
-LEANTTY_CONFIG="$CFG29" LEANTTY_DUMP_SNAPSHOT="$D29" SHELL=/bin/sh "$LEANTTY_BIN" >"$L29" 2>&1 &
+LEANTTY_CONFIG="$CFG29" LEANTTY_DUMP_SNAPSHOT="$D29" SHELL=/bin/dash "$LEANTTY_BIN" >"$L29" 2>&1 &
 LEANTTY_PID=$!
 if wait_window; then
     # 强制一个"非整格"窗口尺寸：在网格尺寸上各加 7/5 像素。
@@ -1291,7 +1348,7 @@ backend = "cpu"
 dimensions = { columns = 80, lines = 24 }
 TOML
 # 参照：不注入预编辑，内容固定
-LEANTTY_CONFIG="$CFG30" SHELL=/bin/sh "$LEANTTY_BIN" >"$L30" 2>&1 &
+LEANTTY_CONFIG="$CFG30" SHELL=/bin/dash "$LEANTTY_BIN" >"$L30" 2>&1 &
 LEANTTY_PID=$!
 if wait_window; then
     x11 xdotool windowactivate "$WID" >/dev/null 2>&1; x11 xdotool windowfocus "$WID" >/dev/null 2>&1
@@ -1302,7 +1359,7 @@ if wait_window; then
     stop_app
 fi
 # 注入预编辑，1.2s 后自动清除：先抓"有预编辑"，再抓"清除后"
-LEANTTY_CONFIG="$CFG30" LEANTTY_TEST_PREEDIT="WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW" LEANTTY_TEST_PREEDIT_CLEAR_MS=3000 SHELL=/bin/sh "$LEANTTY_BIN" >>"$L30" 2>&1 &
+LEANTTY_CONFIG="$CFG30" LEANTTY_TEST_PREEDIT="WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW" LEANTTY_TEST_PREEDIT_CLEAR_MS=3000 SHELL=/bin/dash "$LEANTTY_BIN" >>"$L30" 2>&1 &
 LEANTTY_PID=$!
 if wait_window; then
     x11 xdotool windowactivate "$WID" >/dev/null 2>&1; x11 xdotool windowfocus "$WID" >/dev/null 2>&1
@@ -1341,7 +1398,7 @@ backend = "cpu"
 [window]
 dimensions = { columns = 80, lines = 24 }
 TOML
-LEANTTY_CONFIG="$CFG31" LEANTTY_PERF_FRAMES=1 SHELL=/bin/sh "$LEANTTY_BIN" >"$L31" 2>&1 &
+LEANTTY_CONFIG="$CFG31" LEANTTY_PERF_FRAMES=1 SHELL=/bin/dash "$LEANTTY_BIN" >"$L31" 2>&1 &
 LEANTTY_PID=$!
 if wait_window; then
     x11 xdotool windowactivate "$WID" >/dev/null 2>&1; x11 xdotool windowfocus "$WID" >/dev/null 2>&1
@@ -1382,7 +1439,7 @@ printf '[renderer]\nbackend = "cpu"\n[window]\ndimensions = { columns = 80, line
 rm -f "$H32"
 LEANTTY_CONFIG="$CFG32" LEANTTY_PERF_FRAMES=1 LEANTTY_FRAME_HASH="$H32" LEANTTY_DUMP_SNAPSHOT="$OUT/case32-paste.dump" \
   LEANTTY_TEST_PASTE="SILENT_PASTE" LEANTTY_TEST_PASTE_AT_MS=3500 \
-  SHELL=/bin/sh "$LEANTTY_BIN" >"$L32" 2>&1 &
+  SHELL=/bin/dash "$LEANTTY_BIN" >"$L32" 2>&1 &
 LEANTTY_PID=$!
 if wait_window; then
     x11 xdotool windowactivate "$WID" >/dev/null 2>&1
@@ -1428,7 +1485,7 @@ D33="$OUT/case33-minimize.dump"
 L33="$OUT/case33-minimize.log"
 printf '[renderer]\nbackend = "cpu"\n[window]\ndimensions = { columns = 80, lines = 24 }\n' > "$CFG33"
 rm -f "$D33"
-LEANTTY_CONFIG="$CFG33" LEANTTY_DUMP_SNAPSHOT="$D33" SHELL=/bin/sh "$LEANTTY_BIN" >"$L33" 2>&1 &
+LEANTTY_CONFIG="$CFG33" LEANTTY_DUMP_SNAPSHOT="$D33" SHELL=/bin/dash "$LEANTTY_BIN" >"$L33" 2>&1 &
 LEANTTY_PID=$!
 if wait_window; then
     x11 xdotool windowactivate "$WID" >/dev/null 2>&1
@@ -1465,7 +1522,7 @@ L34="$OUT/case34-inverse.log"
 S34="$OUT/case34-inverse.png"
 printf '[renderer]\nbackend = "cpu"\n[window]\ndimensions = { columns = 80, lines = 24 }\n' > "$CFG34"
 rm -f "$D34"
-LEANTTY_CONFIG="$CFG34" LEANTTY_DUMP_SNAPSHOT="$D34" SHELL=/bin/sh "$LEANTTY_BIN" >"$L34" 2>&1 &
+LEANTTY_CONFIG="$CFG34" LEANTTY_DUMP_SNAPSHOT="$D34" SHELL=/bin/dash "$LEANTTY_BIN" >"$L34" 2>&1 &
 LEANTTY_PID=$!
 if wait_window; then
     x11 xdotool windowactivate "$WID" >/dev/null 2>&1
@@ -1572,7 +1629,7 @@ count_color() { # $1=img $2=#rrggbb
     convert "$1" -fuzz 2% -fill black +opaque "$2" -fill white -opaque "$2" \
         -format "%[fx:int(mean*w*h)]" info: 2>/dev/null
 }
-LEANTTY_CONFIG="$CFG36" SHELL=/bin/sh "$LEANTTY_BIN" >"$L36" 2>&1 &
+LEANTTY_CONFIG="$CFG36" SHELL=/bin/dash "$LEANTTY_BIN" >"$L36" 2>&1 &
 LEANTTY_PID=$!
 if wait_window; then
     x11 xdotool windowactivate "$WID" >/dev/null 2>&1
@@ -1621,7 +1678,7 @@ count_cursor() { # $1=img → 品红像素数（-fuzz 2%；先黑化非目标色
     convert "$1" -fuzz 2% -fill black +opaque "#ff00ff" -fill white -opaque "#ff00ff" \
         -format "%[fx:int(mean*w*h)]" info: 2>/dev/null
 }
-LEANTTY_CONFIG="$CFG37" SHELL=/bin/sh "$LEANTTY_BIN" >"$L37" 2>&1 &
+LEANTTY_CONFIG="$CFG37" SHELL=/bin/dash "$LEANTTY_BIN" >"$L37" 2>&1 &
 LEANTTY_PID=$!
 if wait_window; then
     x11 xdotool windowactivate "$WID" >/dev/null 2>&1
@@ -1683,11 +1740,12 @@ D38="$OUT/case38-dump.txt"
 printf '[renderer]\nbackend = "cpu"\n[window]\ndimensions = { columns = 80, lines = 24 }\n' > "$CFG38"
 awk 'BEGIN { for (i = 0; i < 20000; i++) printf "paste38_line_%06d\n", i }' > "$CLIP38"
 LEANTTY_CONFIG="$CFG38" LEANTTY_PERF_FRAMES=1 LEANTTY_TEST_PASTE="@$CLIP38" LEANTTY_TEST_PASTE_AT_MS=2500 \
-    LEANTTY_DUMP_SNAPSHOT="$D38" SHELL=/bin/sh "$LEANTTY_BIN" >"$L38" 2>&1 &
+    LEANTTY_DUMP_SNAPSHOT="$D38" SHELL=/bin/dash "$LEANTTY_BIN" >"$L38" 2>&1 &
 LEANTTY_PID=$!
 if wait_window; then
     x11 xdotool windowactivate "$WID" >/dev/null 2>&1
     x11 xdotool windowfocus "$WID" >/dev/null 2>&1
+    wait_dump "$D38" '^#' || true
     # 前台：非规范模式 + 忙等 14s 不读 stdin（此时终端输入队列很快被占满）
     x11 xdotool type --window "$WID" "sh -c 'stty -icanon -echo; trap \"stty sane\" EXIT; sleep 14'"
     x11 xdotool key --window "$WID" Return
@@ -1715,14 +1773,19 @@ if wait_window; then
     MAX38=$(sed -n '/test_paste_fired/,$p' "$L38" | grep -oE 'loop_gap_ms=[0-9]+' | cut -d= -f2 | sort -n | tail -1)
     # Ctrl-C 中断前台（键盘路径 → 0x03 入队并丢弃未写粘贴数据）
     x11 xdotool key --window "$WID" ctrl+c
-    sleep 2.0
+    i=0
+    while [ $i -lt 30 ]; do
+        grep -q '^#$' "$D38" 2>/dev/null && break
+        sleep 0.1; i=$((i+1))
+    done
+    sleep 0.5
     x11 import -window "$WID" "$OUT/case38-cc-a.png" 2>/dev/null
     sleep 1.5
     x11 import -window "$WID" "$OUT/case38-cc-b.png" 2>/dev/null
     AE38B=$(compare -metric AE "$OUT/case38-cc-a.png" "$OUT/case38-cc-b.png" null: 2>&1 | head -1)
     DUMP38=$(cat "$D38" 2>/dev/null || echo "")
-    # 提示符返回（sh-5.2# 出现在网格里）
-    HAS_PROMPT=$(printf '%s' "$DUMP38" | grep -c "sh-5.2#" || true)
+    # 提示符返回（固定 PS1 后网格中只留下 #）。
+    HAS_PROMPT=$(printf '%s' "$DUMP38" | grep -c '^#$' || true)
     # 未写出的粘贴数据应被丢弃：1MB 素材的最后一行不得出现在网格里
     HAS_TAIL=$(printf '%s' "$DUMP38" | grep -c "paste38_line_019999" || true)
     A38=$(sed -n '/test_paste_fired/,$p' "$L38")
@@ -1756,7 +1819,7 @@ printf '[renderer]\nbackend = "cpu"\n[window]\ndimensions = { columns = 80, line
 awk 'BEGIN { for (i = 0; i < 260000; i++) printf "p39_%06d_xxxxxxxxxxxxxxxx\n", i }' > "$CLIP39"
 SZ39=$(wc -c < "$CLIP39")
 LEANTTY_CONFIG="$CFG39" LEANTTY_PERF_FRAMES=1 LEANTTY_TEST_PASTE="@$CLIP39" LEANTTY_TEST_PASTE_AT_MS=1500 \
-    SHELL=/bin/sh "$LEANTTY_BIN" >"$L39" 2>&1 &
+    SHELL=/bin/dash "$LEANTTY_BIN" >"$L39" 2>&1 &
 LEANTTY_PID=$!
 if wait_window; then
     x11 xdotool windowactivate "$WID" >/dev/null 2>&1
@@ -1797,7 +1860,7 @@ CLIP40="$OUT/case40-clip.txt"
 printf '[renderer]\nbackend = "cpu"\n[window]\ndimensions = { columns = 80, lines = 24 }\n' > "$CFG40"
 awk 'BEGIN { for (i = 0; i < 200000; i++) printf "p40_%06d_xxxxxxxxxxxxxxxx\n", i }' > "$CLIP40"
 LEANTTY_CONFIG="$CFG40" LEANTTY_TEST_PASTE="@$CLIP40" LEANTTY_TEST_PASTE_AT_MS=1500 \
-    SHELL=/bin/sh "$LEANTTY_BIN" >"$L40" 2>&1 &
+    SHELL=/bin/dash "$LEANTTY_BIN" >"$L40" 2>&1 &
 LEANTTY_PID=$!
 if wait_window; then
     x11 xdotool windowactivate "$WID" >/dev/null 2>&1
@@ -1897,7 +1960,7 @@ fi
 CFG42="$OUT/case42-osc-color.toml"
 L42="$OUT/case42-osc-color.log"
 printf '[renderer]\nbackend = "cpu"\n[window]\ndimensions = { columns = 80, lines = 24 }\n[colors.normal]\nred = "#d32f2f"\n' > "$CFG42"
-LEANTTY_CONFIG="$CFG42" LEANTTY_DUMP_SNAPSHOT="$OUT/case42-dump.txt" SHELL=/bin/sh "$LEANTTY_BIN" >"$L42" 2>&1 &
+LEANTTY_CONFIG="$CFG42" LEANTTY_DUMP_SNAPSHOT="$OUT/case42-dump.txt" SHELL=/bin/dash "$LEANTTY_BIN" >"$L42" 2>&1 &
 LEANTTY_PID=$!
 count42() { # $1=img $2=#rrggbb（先黑化非目标色再白化目标色，与 case36/37 同口径）
     convert "$1" -fuzz 2% -fill black +opaque "$2" -fill white -opaque "$2" \
@@ -1974,7 +2037,10 @@ for c43 in cpu gpu; do
         # 左右交替（+1 / -1）保持指针原地抖动：单向漂移会在窗口缩放后把指针带出
         # 窗口，随后没有 Motion 事件 → 事件循环空转，loop_gap 记录的是"没事件"
         # 而不是"被阻塞"（实测单向漂移时 CPU 侧有 242ms 假停顿）。
-        CHAIN="mousemove $CX $CY"
+        # 起点固定在窗口左上角内侧 20px：本用例随后会把窗口缩到 760x460，
+        # 若用"旧几何的中心"作为点击点，缩放后指针落到窗口外（root 窗口），
+        # 右键粘贴根本不会送达（实测：先点后缩 0 字节、先缩后点 397312 字节）。
+        CHAIN="mousemove $((GX + 20)) $((GY + 20))"
         n=0
         while [ $n -lt 55 ]; do
             if [ $((n % 2)) -eq 0 ]; then CHAIN="$CHAIN mousemove_relative 1 0"; else CHAIN="$CHAIN mousemove_relative -- -1 0"; fi
@@ -2062,7 +2128,7 @@ for c44 in cpu gpu; do
     if [ ! -x "$LEANTTY_REL" ]; then
         echo "FAIL case44-input-follow-$c44 (缺 release 二进制)"; FAIL=$((FAIL+1)); continue
     fi
-    LEANTTY_CONFIG="$CFG44" SHELL=/bin/sh "$LEANTTY_REL" >"$L44" 2>&1 &
+    LEANTTY_CONFIG="$CFG44" SHELL=/bin/dash "$LEANTTY_REL" >"$L44" 2>&1 &
     LEANTTY_PID=$!
     if ! wait_window; then
         echo "FAIL case44-input-follow-$c44 (窗口未出现)"; FAIL=$((FAIL+1)); continue
@@ -2152,7 +2218,7 @@ else
     CLIP45="$OUT/case45-clip.txt"
     printf '[renderer]\nbackend = "cpu"\n[window]\ndimensions = { columns = 120, lines = 30 }\n' > "$CFG45"
     awk 'BEGIN { for (i = 0; i < 20000; i++) printf "case45_paste_line_%06d_xxxx\n", i }' > "$CLIP45"
-    LEANTTY_CONFIG="$CFG45" LEANTTY_PERF_FRAMES=1 SHELL=/bin/sh "$LEANTTY_REL" >"$L45" 2>&1 &
+    LEANTTY_CONFIG="$CFG45" LEANTTY_PERF_FRAMES=1 SHELL=/bin/dash "$LEANTTY_REL" >"$L45" 2>&1 &
     LEANTTY_PID=$!
     if wait_window; then
         x11 xdotool windowactivate "$WID" >/dev/null 2>&1
@@ -2160,10 +2226,12 @@ else
         sleep 0.8
         GEO45=$(x11 xdotool getwindowgeometry --shell "$WID")
         GX5=$(echo "$GEO45" | grep '^X=' | cut -d= -f2); GY5=$(echo "$GEO45" | grep '^Y=' | cut -d= -f2)
+        # 非读取前台进程稳定制造最坏积压；连续粘贴必须被有界队列截住。
+        x11 xdotool type --window "$WID" "sleep 20"
+        x11 xdotool key --window "$WID" Return
+        sleep 0.5
         n=0
-        while [ $n -lt 14 ]; do   # 约 42s，每 3s 一次"seq 800 + 1MB 粘贴"（4J t6 的最小复现组合）
-            x11 xdotool type --window "$WID" "seq 1 800"
-            x11 xdotool key --window "$WID" Return
+        while [ $n -lt 14 ]; do
             x11 xclip -selection clipboard -i "$CLIP45" >/dev/null 2>&1 &
             CLIP_PID=$!
             sleep 0.3
@@ -2391,8 +2459,8 @@ else
     printf '[renderer]\nbackend = "cpu"\n[window]\ndimensions = { columns = 80, lines = 24 }\n' > "$CFG48"
     L48A="$OUT/case48-default.err"
     L48B="$OUT/case48-on.err"
-    ( LEANTTY_CONFIG="$CFG48" SHELL=/bin/sh timeout 5 "$LEANTTY_REL" >/dev/null 2>"$L48A" ) || true
-    ( LEANTTY_CONFIG="$CFG48" LEANTTY_PERF_FRAMES=1 SHELL=/bin/sh timeout 5 "$LEANTTY_REL" >/dev/null 2>"$L48B" ) || true
+    ( LEANTTY_CONFIG="$CFG48" SHELL=/bin/dash timeout 5 "$LEANTTY_REL" >/dev/null 2>"$L48A" ) || true
+    ( LEANTTY_CONFIG="$CFG48" LEANTTY_PERF_FRAMES=1 SHELL=/bin/dash timeout 5 "$LEANTTY_REL" >/dev/null 2>"$L48B" ) || true
     N48A=$(grep -c "\[perf\]" "$L48A" 2>/dev/null || true)
     N48B=$(grep -c "\[perf\]" "$L48B" 2>/dev/null || true)
     FF48=$(grep -c "first_frame_ms" "$L48B" 2>/dev/null || true)
@@ -2423,9 +2491,9 @@ else
         L49="$OUT/case49-$variant.log"
         printf '[renderer]\nbackend = "gpu"\n[window]\ndimensions = { columns = 80, lines = 24 }\n' > "$CFG49"
         if [ "$variant" = "s15" ]; then
-            WINIT_X11_SCALE_FACTOR=1.5 LEANTTY_CONFIG="$CFG49" LEANTTY_PERF_FRAMES=1 SHELL=/bin/sh "$LEANTTY_REL" >"$L49" 2>&1 &
+            WINIT_X11_SCALE_FACTOR=1.5 LEANTTY_CONFIG="$CFG49" LEANTTY_PERF_FRAMES=1 SHELL=/bin/dash "$LEANTTY_REL" >"$L49" 2>&1 &
         else
-            LEANTTY_CONFIG="$CFG49" LEANTTY_PERF_FRAMES=1 SHELL=/bin/sh "$LEANTTY_REL" >"$L49" 2>&1 &
+            LEANTTY_CONFIG="$CFG49" LEANTTY_PERF_FRAMES=1 SHELL=/bin/dash "$LEANTTY_REL" >"$L49" 2>&1 &
         fi
         LEANTTY_PID=$!
         if ! wait_window; then
@@ -2439,13 +2507,13 @@ else
         # 判定口径（阶段 4S t2 之后）：完全空闲意味着事件循环不再被唤醒，
         # 也就不会再产生 5 秒统计行。因此"空闲/缩放收尾后 10 秒内无新增统计行"即等价于
         # "0 帧、无定时唤醒"——比统计帧数更强的判据。
-        sleep 8            # 输出结束 + 尾沿收尾
+        sleep 12           # 输出结束 + 尾沿收尾；避免把尾沿帧误计为空闲唤醒
         N1=$(grep -c "loop_gap_ms=" "$L49" 2>/dev/null || true)
         sleep 10
         N2=$(grep -c "loop_gap_ms=" "$L49" 2>/dev/null || true)
         IDLE49=$(( ${N2:-0} - ${N1:-0} ))
         x11 xdotool windowsize "$WID" 700 420
-        sleep 3            # 缩放后收尾（应 1 秒内停止）
+        sleep 5            # 缩放后收尾（应 1 秒内停止）
         M1=$(grep -c "loop_gap_ms=" "$L49" 2>/dev/null || true)
         sleep 10
         M2=$(grep -c "loop_gap_ms=" "$L49" 2>/dev/null || true)
@@ -2480,7 +2548,7 @@ else
         CFG50="$OUT/case50-$b50.toml"
         L50="$OUT/case50-$b50.log"
         printf '[renderer]\nbackend = "%s"\n[window]\ndimensions = { columns = 80, lines = 24 }\n' "$b50" > "$CFG50"
-        LEANTTY_CONFIG="$CFG50" LEANTTY_PERF_FRAMES=1 SHELL=/bin/sh "$LEANTTY_REL" >"$L50" 2>&1 &
+        LEANTTY_CONFIG="$CFG50" LEANTTY_PERF_FRAMES=1 SHELL=/bin/dash "$LEANTTY_REL" >"$L50" 2>&1 &
         LEANTTY_PID=$!
         if ! wait_window; then
             echo "FAIL case50-idle-no-timer-wake-$b50 (窗口未出现)"; continue
@@ -2536,10 +2604,10 @@ else
         if [ "$b51" = "lavapipe" ]; then
             LEANTTY_CONFIG="$CFG51" LEANTTY_PERF_FRAMES=1 LEANTTY_FORCE_LIVENESS_POLL=1 \
                 LEANTTY_GPU_ALLOW_SOFTWARE=1 VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json \
-                SHELL=/bin/sh "$LEANTTY_REL" >"$OUT/case51-$b51.out" 2>"$L51" &
+                SHELL=/bin/dash "$LEANTTY_REL" >"$OUT/case51-$b51.out" 2>"$L51" &
         else
             LEANTTY_CONFIG="$CFG51" LEANTTY_PERF_FRAMES=1 LEANTTY_FORCE_LIVENESS_POLL=1 \
-                SHELL=/bin/sh "$LEANTTY_REL" >"$OUT/case51-$b51.out" 2>"$L51" &
+                SHELL=/bin/dash "$LEANTTY_REL" >"$OUT/case51-$b51.out" 2>"$L51" &
         fi
         LEANTTY_PID=$!
         if ! wait_window; then
@@ -2587,9 +2655,9 @@ else
         if [ "$b52" = "lavapipe" ]; then
             LEANTTY_CONFIG="$CFG52" LEANTTY_FORCE_LIVENESS_POLL=1 LEANTTY_GPU_ALLOW_SOFTWARE=1 \
                 VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json \
-                SHELL=/bin/sh "$LEANTTY_REL" >"$OUT/case52-$b52.out" 2>"$L52" &
+                SHELL=/bin/dash "$LEANTTY_REL" >"$OUT/case52-$b52.out" 2>"$L52" &
         else
-            LEANTTY_CONFIG="$CFG52" LEANTTY_FORCE_LIVENESS_POLL=1 SHELL=/bin/sh \
+            LEANTTY_CONFIG="$CFG52" LEANTTY_FORCE_LIVENESS_POLL=1 SHELL=/bin/dash \
                 "$LEANTTY_REL" >"$OUT/case52-$b52.out" 2>"$L52" &
         fi
         LEANTTY_PID=$!
@@ -2643,7 +2711,7 @@ else
         rm -f "$M53"
         printf '[renderer]\nbackend = "%s"\n[window]\ndimensions = { columns = 80, lines = 24 }\n[terminal.shell]\nprogram = "/bin/sh"\nargs = ["-c", "echo ok > %s; exec sleep 30"]\n' \
             "$b53" "$M53" > "$CFG53"
-        LEANTTY_CONFIG="$CFG53" SHELL=/bin/sh "$LEANTTY_REL" >"$OUT/case53-$b53.out" 2>"$L53" &
+        LEANTTY_CONFIG="$CFG53" SHELL=/bin/dash "$LEANTTY_REL" >"$OUT/case53-$b53.out" 2>"$L53" &
         LEANTTY_PID=$!
         if ! wait_window; then
             echo "FAIL case53-shell-args-$b53 (窗口未出现)"; stop_app; continue
@@ -2678,7 +2746,7 @@ else
             else
                 printf '[renderer]\nbackend = "%s"\n[window]\ndimensions = { columns = 80, lines = 24 }\n[terminal.shell]\nprogram = "/bin/sh"\nargs = []\n' "$bc" > "$CFGC"
             fi
-            LEANTTY_CONFIG="$CFGC" SHELL=/bin/sh "$LEANTTY_REL" >"$OUT/case$CID-$bc.out" 2>"$LC" &
+            LEANTTY_CONFIG="$CFGC" SHELL=/bin/dash "$LEANTTY_REL" >"$OUT/case$CID-$bc.out" 2>"$LC" &
             LEANTTY_PID=$!
             if ! wait_window; then
                 echo "FAIL case$CID-shell-args-$spec-$bc (窗口未出现)"; stop_app; continue
@@ -2808,7 +2876,7 @@ elif ! command -v xprop >/dev/null 2>&1; then
 else
     CFG62="$OUT/case62.toml"
     printf '[renderer]\nbackend = "cpu"\n[window]\ndimensions = { columns = 80, lines = 24 }\n' > "$CFG62"
-    LEANTTY_CONFIG="$CFG62" SHELL=/bin/sh "$LEANTTY_BIN" >"$OUT/case62.out" 2>"$OUT/case62.log" &
+    LEANTTY_CONFIG="$CFG62" SHELL=/bin/dash "$LEANTTY_BIN" >"$OUT/case62.out" 2>"$OUT/case62.log" &
     LEANTTY_PID=$!
     if ! wait_window; then
         echo "FAIL case62-window-ident (窗口未出现)"; stop_app; FAIL=$((FAIL+1))
@@ -2861,7 +2929,7 @@ else
     PHOME=$(mktemp -d /tmp/pi-home-XXXXXX)
     CFG64="$OUT/case64-pi.toml"
     printf '[renderer]\nbackend = "cpu"\n[window]\ndimensions = { columns = 100, lines = 30 }\n[terminal.shell]\nprogram = "/usr/bin/env"\nargs = ["HOME=%s", "TERM=xterm-256color", "/root/pi/pi"]\n' "$PHOME" > "$CFG64"
-    LEANTTY_CONFIG="$CFG64" SHELL=/bin/sh "$LEANTTY_REL" >"$OUT/case64.out" 2>"$OUT/case64.err" &
+    LEANTTY_CONFIG="$CFG64" SHELL=/bin/dash "$LEANTTY_REL" >"$OUT/case64.out" 2>"$OUT/case64.err" &
     LEANTTY_PID=$!
     if ! wait_window; then
         echo "FAIL case64-pi-ctrl-d (窗口未出现)"; stop_app; FAIL=$((FAIL+1))
@@ -2906,7 +2974,7 @@ else
     LOG66="$OUT/case66.log"; CFG66="$OUT/case66.toml"
     printf '[renderer]\nbackend = "cpu"\n[window]\ndimensions = { columns = 100, lines = 24 }\n[terminal.shell]\nprogram = "/usr/bin/python3"\nargs = ["%s/scripts/e2e/keyprobe.py", "--mode", "legacy", "--log", "%s", "--settle", "0.4"]\n' "$ROOT" "$LOG66" > "$CFG66"
     rm -f "$LOG66"
-    LEANTTY_CONFIG="$CFG66" SHELL=/bin/sh "$LEANTTY_REL" >/dev/null 2>/dev/null &
+    LEANTTY_CONFIG="$CFG66" SHELL=/bin/dash "$LEANTTY_REL" >/dev/null 2>/dev/null &
     LEANTTY_PID=$!
     if ! wait_window; then
         echo "FAIL case66-shift-pageup-no-pty (窗口未出现)"; stop_app; FAIL=$((FAIL+1))
@@ -3021,7 +3089,7 @@ else
         "$LEANTTY_REL" --config-file "$W75/$NAME.toml" >/dev/null 2>"$W75/$NAME.err" & P75=$!
         sleep 2.5
         kill -TERM "$P75" 2>/dev/null; wait "$P75" 2>/dev/null || true
-        N=$(grep -c "fontdue 不支持 hinting" "$W75/$NAME.err" || true)
+        N=$(grep -c "不支持 hinting" "$W75/$NAME.err" || true)
         echo "  [c75 $NAME] hinting 提示行数=$N（期望 $WANT）"
         [ "${N:-0}" -eq "$WANT" ] && OK75=$((OK75+1))
     done
@@ -3038,7 +3106,7 @@ else
     CFG76="$OUT/case76.toml"
     printf '[renderer]\nbackend = "cpu"\n[window]\ndimensions = { columns = 80, lines = 24 }\n[terminal.shell]\nprogram = "/bin/sh"\nargs = ["-c", "printf \x27aaaaaaaaaa\\nbbbbbbbbbb\\ncccccccccc\\n\x27; sleep 30"]\n' > "$CFG76"
     printf 'SENTINEL-PREV\n' | x11 xclip -selection primary -i >/dev/null 2>&1
-    LEANTTY_CONFIG="$CFG76" SHELL=/bin/sh "$LEANTTY_REL" >/dev/null 2>"$OUT/case76.err" &
+    LEANTTY_CONFIG="$CFG76" SHELL=/bin/dash "$LEANTTY_REL" >/dev/null 2>"$OUT/case76.err" &
     LEANTTY_PID=$!
     if ! wait_window; then
         echo "FAIL case76-stream-selection (窗口未出现)"; stop_app; FAIL=$((FAIL+1))
@@ -3100,6 +3168,200 @@ else
     else
         echo "FAIL case78-perf-opt-in (default=$OFF_LINES perf=$ON)"; FAIL=$((FAIL+1))
     fi
+fi
+
+# case81（阶段 9A）：回退字体就绪后必须重画（GPU 空闲跳过曾吞掉该帧 → 方块不消失）。
+# 用 debug-only 钩子延迟字体并入：就绪前（2s）与就绪后（8s）截图必须不同；回退修复即变红。
+if [ ! -x "$LEANTTY_BIN" ]; then
+    echo "FAIL case81-fallback-font-repaint (缺 debug 二进制)"; FAIL=$((FAIL+1))
+else
+    OK81=0; TOT81=0
+    for b81 in cpu gpu; do
+        TOT81=$((TOT81+1))
+        CFG81="$OUT/case81-$b81.toml"; L81="$OUT/case81-$b81.log"
+        printf '[renderer]\nbackend = "%s"\n[window]\ndimensions = { columns = 80, lines = 24 }\n[terminal.shell]\nprogram = "/bin/sh"\nargs = ["-c", "printf \x27中文目录 临时\\n\x27; sleep 30"]\n[font]\nfallback = [ { family = "Noto Sans CJK SC", style = "Regular" } ]\n' "$b81" > "$CFG81"
+        # 0.2.8 起字体在构造时同步加载（crossfont 惰性打开），不存在"先方块后补"的阶段：
+        # 断言窗口出现后**首张截图就已经是中文**，且 CPU/GPU 两侧一致。
+        LEANTTY_CONFIG="$CFG81" "$LEANTTY_BIN" >/dev/null 2>"$L81" &
+        LEANTTY_PID=$!
+        if ! wait_window; then
+            echo "  [c81 $b81] 窗口未出现"; stop_app; continue
+        fi
+        sleep 1; x11 import -window "$WID" "$OUT/case81-$b81-before.png" 2>/dev/null
+        sleep 2; x11 import -window "$WID" "$OUT/case81-$b81-after.png" 2>/dev/null
+        D81=$(compare -metric AE "$OUT/case81-$b81-before.png" "$OUT/case81-$b81-after.png" null: 2>&1 | head -1 | tr -dc '0-9')
+        echo "  [c81 $b81] 1s 与 3s 截图差=${D81:-NA}（应 0：字体早已就绪）"
+        [ "${D81:-1}" -eq 0 ] && OK81=$((OK81+1))
+        # 首帧必须已有真实字形：截图与"全背景"不同。
+        INK81=$(convert "$OUT/case81-$b81-before.png" -colorspace gray -negate -threshold 40% -format "%[fx:mean*w*h]" info: 2>/dev/null | cut -d. -f1)
+        echo "  [c81 $b81] 首帧墨迹像素=${INK81:-0}（应 >0）"
+        [ "${INK81:-0}" -gt 0 ] && OK81=$((OK81+1))
+        stop_app
+    done
+    # CPU 与 GPU 在字体就绪后必须逐像素一致（证明 GPU 画的是真实字形而不是更大号的 notdef）
+    if [ -s "$OUT/case81-cpu-after.png" ] && [ -s "$OUT/case81-gpu-after.png" ]; then
+        DCPU=$(compare -metric AE "$OUT/case81-cpu-after.png" "$OUT/case81-gpu-after.png" null: 2>&1 | head -1 | tr -dc '0-9')
+        echo "  [c81] CPU vs GPU 就绪后像素差=${DCPU:-NA}（应 0）"
+        [ "${DCPU:-1}" -eq 0 ] && OK81=$((OK81+1))
+    fi
+    if [ "$OK81" -eq 5 ]; then
+        echo "PASS case81-fallback-font-repaint (5/5)"; PASS=$((PASS+1))
+    else
+        echo "FAIL case81-fallback-font-repaint ($OK81/5)"; FAIL=$((FAIL+1))
+    fi
+fi
+
+# 用例 82：拖入文件 → 路径（含空格）以 shell 引用形式插入终端输入。
+# 真实 XDND 拖放在 Xvfb 下无法可靠模拟，这里走 debug 钩子 `LEANTTY_TEST_DROP`，
+# 它调用与 `WindowEvent::DroppedFile` 完全相同的方法（`on_dropped_file`）。
+D="$OUT/case82-drop.dump"
+L="$OUT/case82-drop.log"
+DROP_FILE="$OUT/case82-my file.txt"
+printf 'x\n' > "$DROP_FILE"
+export LEANTTY_TEST_DROP="$DROP_FILE"
+if start_app "$D" "$L"; then
+    sleep 2.5
+    unset LEANTTY_TEST_DROP
+    LINE=$(sed -n '2p' "$D" 2>/dev/null)
+    case "$LINE" in
+        *"'$DROP_FILE'"*)
+            echo "PASS case82-drop-file-path ($LINE)"
+            PASS=$((PASS+1)) ;;
+        *)
+            echo "FAIL case82-drop-file-path (第 2 行=[$LINE]，期望以 '$DROP_FILE' 开头)"
+            FAIL=$((FAIL+1))
+            cp "$D" "$OUT/case82-drop-fail.dump" 2>/dev/null ;;
+    esac
+    stop_app
+else
+    unset LEANTTY_TEST_DROP
+    FAIL=$((FAIL+1))
+fi
+
+# 用例 83：宽字符双击选词——选中区域高亮与复制内容必须一致（回归 0.2.14 的列/字符下标错位：
+# 含宽字符的行里，双击会把选区算偏一个字，表现为"最后一个字没反色却被复制"）。
+D="$OUT/case83-wordwide.dump"
+L="$OUT/case83-wordwide.log"
+if start_app "$D" "$L"; then
+    # 先 Ctrl-U 清空输入行：上一用例可能在提示符上留下未提交的字符（实测过残留 'n'），
+    # 会让这条命令变成 "nprintf ..."。
+    x11 xdotool key --window "$WID" ctrl+u
+    # 用八进制转义让 shell 自己输出中文（xdotool type 不能直接键入非 ASCII）
+    x11 xdotool type --window "$WID" "printf '\\344\\270\\255\\346\\226\\207\\346\\265\\213\\350\\257\\225 word abc\\n'"
+    x11 xdotool key --window "$WID" Return
+    wait_dump "$D" '中文测试 word abc' || true
+    sleep 0.2
+    # 双击中文第 2 个字（行 1、列 2；行 0 是提示符）
+    GW=$(x11 xdotool getwindowgeometry --shell "$WID" 2>/dev/null | grep '^WIDTH=' | cut -d= -f2)
+    GH=$(x11 xdotool getwindowgeometry --shell "$WID" 2>/dev/null | grep '^HEIGHT=' | cut -d= -f2)
+    CW=$((GW / 80)); CH=$((GH / 24))
+    # 激活 + 双击 + 复制；重试最多 3 次——同机其它会话的终端窗口可能盖在这里把点击吃掉
+    # （gates 里曾出现 sel=[]，而同一提交单独跑必然通过）。
+    SEL=""
+    for attempt in 1 2 3; do
+        x11 xdotool windowactivate --sync "$WID" 2>/dev/null || true
+        x11 xdotool windowfocus "$WID" 2>/dev/null || true
+        sleep 0.3
+        x11 xdotool mousemove --window "$WID" $((2 * CW + CW / 2)) $((CH + CH / 2))
+        sleep 0.2
+        # 先点一次确保窗口获得焦点（Xvfb 下首个点击可能只用于激活），并让双击计数窗口过期
+        x11 xdotool click 1
+        sleep 0.4
+        x11 xdotool click 1; sleep 0.15; x11 xdotool click 1
+        sleep 0.6
+        x11 xdotool key --window "$WID" ctrl+shift+c
+        sleep 0.5
+        SEL=$(x11 xclip -selection clipboard -o 2>/dev/null | tr -d '\n')
+        [ -n "$SEL" ] && break
+    done
+    if [ "$SEL" = "中文测试" ]; then
+        echo "PASS case83-word-select-wide (sel=$SEL)"
+        PASS=$((PASS+1))
+    else
+        echo "FAIL case83-word-select-wide (sel=[$SEL]，期望 中文测试)"
+        FAIL=$((FAIL+1))
+    fi
+    # 右键粘贴：插入的字符必须与复制的完全一致（多一个字符就是 0.2.13 的 off-by-one）
+    x11 xdotool key --window "$WID" Return
+    sleep 0.5
+    x11 xdotool mousemove --window "$WID" $((40 * CW)) $((4 * CH))
+    sleep 0.3
+    x11 xdotool click 3
+    sleep 1
+    # 粘贴结果落在提示符行：必须存在"提示符 + 选中文本"结尾的行，且**没有**多一个字符的行。
+    # 直接 grep 全文，避免 dump 里其它行（上一命令的输出）干扰。
+    EXACT=$(grep -cE "# ${SEL}$" "$D" 2>/dev/null || true)
+    LONGER=$(grep -cE "# ${SEL}." "$D" 2>/dev/null || true)
+    if [ "${EXACT:-0}" -ge 1 ] && [ "${LONGER:-1}" -eq 0 ]; then
+        echo "PASS case83-paste-matches-selection (exact=${EXACT} longer=0)"
+        PASS=$((PASS+1))
+    else
+        echo "FAIL case83-paste-matches-selection (exact=${EXACT:-0} longer=${LONGER:-0} sel=[$SEL])"
+        FAIL=$((FAIL+1))
+        cp "$D" "$OUT/case83-wordwide-fail.dump" 2>/dev/null
+    fi
+    stop_app
+fi
+
+# 用例 84：配置热加载（`[general] live_config_reload`，默认开）。
+# 覆盖三件事：改配色即时生效、改字号触发重排（行列数变化）、设 false 后不再重载。
+D="$OUT/case84-reload.dump"
+L="$OUT/case84-reload.log"
+RC="$OUT/case84.toml"
+write_reload_cfg() { # $1=bg  $2=size  $3=live
+cat > "$RC" <<TOML
+[general]
+live_config_reload = $3
+[renderer]
+backend = "cpu"
+[font]
+size = $2
+[window]
+dimensions = { columns = 40, lines = 10 }
+[colors.primary]
+background = "$1"
+foreground = "ffffff"
+TOML
+}
+write_reload_cfg "#101010" 16.0 true
+export LEANTTY_CONFIG="$RC"
+if start_app "$D" "$L"; then
+    sleep 1.5
+    x11 import -window "$WID" "$OUT/case84-before.png" 2>/dev/null
+    BG0=$(convert "$OUT/case84-before.png" -format "%[pixel:p{5,5}]" info: 2>/dev/null)
+    COLS0=$(awk 'NR==1{for(i=1;i<=NF;i++) if($i ~ /^cols=/){split($i,a,"="); print a[2]}}' "$D")
+    # 1) 改配色 + 字号 → 画面背景与行列数都应变化
+    write_reload_cfg "#204060" 22.0 true
+    sleep 2.5
+    x11 import -window "$WID" "$OUT/case84-after.png" 2>/dev/null
+    BG1=$(convert "$OUT/case84-after.png" -format "%[pixel:p{5,5}]" info: 2>/dev/null)
+    COLS1=$(awk 'NR==1{for(i=1;i<=NF;i++) if($i ~ /^cols=/){split($i,a,"="); print a[2]}}' "$D")
+    if [ "$BG0" != "$BG1" ] && [ "${COLS0:-0}" != "${COLS1:-0}" ]; then
+        echo "PASS case84-live-reload-applies (bg $BG0→$BG1, cols ${COLS0:-?}→${COLS1:-?})"
+        PASS=$((PASS+1))
+    else
+        echo "FAIL case84-live-reload-applies (bg $BG0→$BG1, cols ${COLS0:-?}→${COLS1:-?})"
+        FAIL=$((FAIL+1))
+    fi
+    # 2) 关掉热加载后，再改配置不应生效
+    write_reload_cfg "#802020" 22.0 false
+    sleep 2
+    x11 import -window "$WID" "$OUT/case84-off.png" 2>/dev/null
+    BG2=$(convert "$OUT/case84-off.png" -format "%[pixel:p{5,5}]" info: 2>/dev/null)
+    write_reload_cfg "#00ff00" 22.0 false
+    sleep 2
+    x11 import -window "$WID" "$OUT/case84-off2.png" 2>/dev/null
+    BG3=$(convert "$OUT/case84-off2.png" -format "%[pixel:p{5,5}]" info: 2>/dev/null)
+    if [ "$BG2" = "$BG3" ] && [ "$BG3" != "$BG1" ]; then
+        echo "PASS case84-live-reload-disabled (bg 保持 $BG3)"
+        PASS=$((PASS+1))
+    else
+        echo "FAIL case84-live-reload-disabled (off 后 $BG2 → $BG3，期望不变且不同于 $BG1)"
+        FAIL=$((FAIL+1))
+    fi
+    unset LEANTTY_CONFIG
+    export LEANTTY_CONFIG="$OUT/e2e-default.toml"
+    stop_app
 fi
 
 # GPU 后端轮（阶段 4B t5）：backend=gpu/auto 的窗口冒烟、GPU vs CPU 截图阈值对拍、

@@ -102,6 +102,38 @@ fn out_of_range_and_type_errors_fall_back() {
 }
 
 #[test]
+fn live_config_reload_default_on_and_configurable() {
+    // 默认开（与 alacritty `[general] live_config_reload` 同名同义）
+    let (c, _w) = config::parse("").unwrap();
+    assert!(c.general.live_config_reload);
+    let (c, w) = config::parse("[general]\nlive_config_reload = false\n").unwrap();
+    assert!(!c.general.live_config_reload, "显式 false 必须生效");
+    assert!(w.is_empty(), "不应产生告警：{w:?}");
+    let (c, w) = config::parse("[general]\nlive_config_reload = 1\n").unwrap();
+    assert!(c.general.live_config_reload, "类型错误应回落默认 true");
+    assert!(
+        w.iter().any(|x| x.contains("live_config_reload")),
+        "类型错误应有告警：{w:?}"
+    );
+}
+
+#[test]
+fn synthetic_bold_default_on_and_configurable() {
+    // 默认开：缺 Bold 面的字体也要有粗体（SGR 1 不能等于 SGR 0）
+    let (c, _w) = config::parse("").unwrap();
+    assert!(c.font.synthetic_bold, "font.synthetic_bold 默认应为 true");
+    let (c, w) = config::parse("[font]\nsynthetic_bold = false\n").unwrap();
+    assert!(!c.font.synthetic_bold, "显式 false 必须生效");
+    assert!(w.is_empty(), "不应产生告警：{w:?}");
+    let (c, w) = config::parse("[font]\nsynthetic_bold = \"yes\"\n").unwrap();
+    assert!(c.font.synthetic_bold, "类型错误应回落默认 true");
+    assert!(
+        w.iter().any(|x| x.contains("synthetic_bold")),
+        "类型错误应有告警：{w:?}"
+    );
+}
+
+#[test]
 fn bindings_parsed_with_mods() {
     let (c, w) = config::parse(
         "[[keyboard.bindings]]\nkey = \"Insert\"\nmods = \"Control|Shift\"\naction = \"Copy\"\n",
@@ -153,6 +185,95 @@ fn defaults_are_sane() {
     assert!(c.font.fallback.is_empty());
     assert!(c.mouse.bindings.is_empty());
     assert!(c.keyboard.bindings.is_empty());
+}
+
+/// 配置路径选择优先级：与 leantty-zig 的 `configPath()` 逐条对齐。
+///
+/// 用纯函数 `choose_config_path` 测，不碰进程级环境变量（并行测试会互相干扰），
+/// 候选文件用临时目录里真实创建的文件（存在性判定走真实 `is_file`）。
+#[test]
+fn config_path_priority_matches_zig() {
+    let dir = std::env::temp_dir().join(format!("leantty-cfgpath-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = |name: &str| {
+        let p = dir.join(name);
+        std::fs::write(&p, "[font]\nsize = 12.0\n").unwrap();
+        p
+    };
+    let missing = |name: &str| dir.join(name);
+
+    let cli = missing("cli.toml");
+    let env = missing("env.toml");
+    let user = file("user.toml"); // 平台默认位置（存在）
+    let zig_default = missing("zig.toml");
+    let portable_zig = file("leantty.toml"); // exe 旁、Zig 同名
+    let portable_own = missing("leantty-rust.toml");
+
+    // 1) 命令行最高
+    assert_eq!(
+        config::choose_config_path(
+            Some(cli.clone()),
+            Some(env.clone()),
+            std::slice::from_ref(&user),
+            std::slice::from_ref(&portable_zig)
+        )
+        .unwrap(),
+        cli
+    );
+    // 2) 其次是 LEANTTY_CONFIG
+    assert_eq!(
+        config::choose_config_path(
+            None,
+            Some(env.clone()),
+            std::slice::from_ref(&user),
+            std::slice::from_ref(&portable_zig)
+        )
+        .unwrap(),
+        env
+    );
+    // 3) 用户默认位置存在就用它（不能被便携配置盖掉）
+    assert_eq!(
+        config::choose_config_path(
+            None,
+            None,
+            std::slice::from_ref(&user),
+            std::slice::from_ref(&portable_zig)
+        )
+        .unwrap(),
+        user
+    );
+    // 4) 默认候选都不存在 → 退到 exe 旁的 leantty.toml（改名成 leantty-rust.exe 也要认，
+    //    这正是用户报的 Windows 场景：E:\Compiler\Leantty\leantty.toml）
+    assert_eq!(
+        config::choose_config_path(
+            None,
+            None,
+            &[missing("nouser.toml"), zig_default.clone()],
+            &[portable_zig.clone(), portable_own.clone()]
+        )
+        .unwrap(),
+        portable_zig
+    );
+    // 5) 都不存在：交回第一个默认候选（启动日志据此提示"读不到该文件"）
+    assert_eq!(
+        config::choose_config_path(
+            None,
+            None,
+            std::slice::from_ref(&zig_default),
+            std::slice::from_ref(&portable_own)
+        )
+        .unwrap(),
+        zig_default
+    );
+    // 6) 连默认基准目录都没有：只剩便携候选
+    assert_eq!(
+        config::choose_config_path(None, None, &[], std::slice::from_ref(&portable_own)).unwrap(),
+        portable_own
+    );
+    // 7) 彻底没有可用路径 → 报错（调用方据此按默认配置启动）
+    assert!(config::choose_config_path(None, None, &[], &[]).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// 环境变量路径测试（合并为单测试，避免并行测试竞争进程级 env）。
