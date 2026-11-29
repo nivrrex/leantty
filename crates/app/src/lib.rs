@@ -2773,11 +2773,8 @@ impl ApplicationHandler for AppHandler {
                             let full_cover = force_full_present
                                 || damage.len() == 1 && damage[0] == (0, 0, pw, ph);
                             if full_cover {
-                                for (i, px) in fb.iter().enumerate() {
-                                    if i < buffer.len() {
-                                        buffer[i] = *px;
-                                    }
-                                }
+                                let n = fb.len().min(buffer.len());
+                                buffer[..n].copy_from_slice(&fb[..n]);
                             } else {
                                 for &(x, y, w, h) in &damage {
                                     for row in y..(y + h).min(ph) {
