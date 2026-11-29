@@ -11,6 +11,8 @@
   non-interactive POSIX shell.
 - On Unix, a blocked paste no longer prevents Ctrl-C from taking effect: PTY writes are non-blocking,
   queued input can be discarded, and the foreground process group is interrupted when necessary.
+- Large paste draining now continues on timed wakeups instead of forcing a redraw/present on every
+  chunk. This prevents X11 present from blocking the main loop while the terminal screen is unchanged.
 
 ## 0.2.16
 

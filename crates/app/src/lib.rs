@@ -608,6 +608,9 @@ fn font_settings_differ(a: &render::FontSettings, b: &render::FontSettings) -> b
 /// 即约 8ms 一帧；交互事件（键盘/鼠标/IME/resize）走 urgent 低延迟路径不受此限。
 const RENDER_MIN_INTERVAL: Duration = Duration::from_millis(8);
 
+/// 粘贴排空间隔：排空进度不产生画面变化时，用定时唤醒继续写 PTY，避免强制 present。
+const PASTE_DRAIN_INTERVAL: Duration = Duration::from_millis(8);
+
 type SoftSurface = softbuffer::Surface<winit::event_loop::OwnedDisplayHandle, Rc<Window>>;
 
 /// 应用程序配置。
@@ -2235,7 +2238,7 @@ impl ApplicationHandler for AppHandler {
                 if let Some(pf) = self.perf_frames.as_mut() {
                     pf.loop_gap_max_us = 0;
                 }
-                self.loop_report_at = Some(now + std::time::Duration::from_secs(5));
+                self.loop_report_at = Some(now + std::time::Duration::from_secs(1));
             }
         }
         // 测试钩子（debug 专有）：预编辑到期清除。必须放在渲染节流之前——静止画面
@@ -2285,16 +2288,15 @@ impl ApplicationHandler for AppHandler {
             }
         }
         // 大段粘贴排空（任务 2D.2 修复）：每轮按预算写出有限字节，剩余数据
-        // 通过 request_redraw 在下一帧继续驱动。
+        // 由 finish_wake 的定时唤醒继续驱动。
         // 原缺陷：每轮只写一块且写完不自驱动，事件循环进入 Wait 后不再运行，
         // 静止场景下粘贴停在第 1 块（Linux 实测 65536 字节后停住）。
         if !self.pending_paste.is_empty() {
-            let mut report = crate::paste::DrainReport::default();
             let mut pty_gone = false;
             match self.pty.as_mut() {
                 Some(_pty) if self.writer.is_some() => {
-                    // 写线程路径：入队即返回，队列满则本轮到此为止（下一帧继续）。
-                    report = drain_to_writer(
+                    // 写线程路径：入队即返回，队列满则本轮到此为止（下一轮继续）。
+                    drain_to_writer(
                         &mut self.pending_paste,
                         self.writer.as_ref().expect("writer 已判定存在"),
                         crate::paste::DrainBudget::default(),
@@ -2302,17 +2304,13 @@ impl ApplicationHandler for AppHandler {
                 }
                 Some(pty) => match pty.writer() {
                     Ok(w) => {
-                        report = drain_pending(
+                        drain_pending(
                             &mut self.pending_paste,
                             w,
                             crate::paste::DrainBudget::default(),
                         );
                         // flush 失败（如对端暂不可写）保留剩余，下一轮重试。
-                        if let Err(e) = w.flush()
-                            && e.kind() == std::io::ErrorKind::WouldBlock
-                        {
-                            report.would_block = true;
-                        }
+                        let _ = w.flush();
                     }
                     Err(e) => {
                         eprintln!(
@@ -2336,14 +2334,9 @@ impl ApplicationHandler for AppHandler {
             if pty_gone {
                 // 窗口/PTY 已关闭：未发完的数据丢弃，不挂起事件循环。
                 self.pending_paste.clear();
-            } else if report.needs_more(self.pending_paste.is_empty())
-                && let Some(w) = self.window.as_ref()
-            {
-                // 主动请求下一帧，避免事件循环空闲停摆（不忙等：每帧只写预算量）。
-                // 同时置 urgent：排空期间内容在变，下一帧应尽快到来（4B-fix3）。
-                self.urgent_render = true;
-                w.request_redraw();
             }
+            // 仍有粘贴时由 finish_wake 安排定时唤醒；排空本身不改变终端画面，
+            // 不再强制 urgent redraw/present，否则 X11 present 会阻塞主线程。
         }
         // 2. channel 收字节 → 喂 vt（auto-follow：开启时新输出后回底）
         if let Some(rx) = self.rx.as_ref()
@@ -3135,6 +3128,12 @@ impl AppHandler {
         // 若不在内部补上，会把上面钩子块设置的 WaitUntil 覆盖成无限 Wait（4V 实测：
         // case30/32/39 的钩子定时全丢，粘贴/预编辑钩子不再触发）。
         let hook_at = self.pending_timer_at();
+        let paste_at = (!self.pending_paste.is_empty()).then(|| now + PASTE_DRAIN_INTERVAL);
+        let timer_at = match (timer_at, paste_at) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(t), None) | (None, Some(t)) => Some(t),
+            (None, None) => None,
+        };
         match next_wake(now, liveness_at, timer_at, hook_at) {
             Some(t) => {
                 event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(t));
