@@ -2627,12 +2627,10 @@ else
         SET_TIMERS=$(echo "$TIMERS" | tr ' ' '\n' | grep -v '^$' | tail -2 | tr '\n' ' ')
         BAD=0
         for v in $SET_LOOPS $SET_TIMERS; do
-            [ "$v" -ge 1 ] && [ "$v" -le 2 ] || BAD=$((BAD+1))
+            [ "$v" -ge 4 ] && [ "$v" -le 6 ] || BAD=$((BAD+1))
         done
-        # 阶段 8B O1：perf 统计周期由 5 秒改为 1 秒 → 15 秒窗口内约 15 行、每行 loops≈1
-        #（语义不变：仍是 1 次/秒；判据改为"每行 loops ∈ [1,2]"）。
-        echo "  [c51 $b51] 空闲 15s：统计行=$NEW（期望 12-18，1 秒一条）loops=[$LOOPS] wake_timer=[$TIMERS] 稳态越界=$BAD"
-        if [ "$NEW" -ge 12 ] && [ "$NEW" -le 18 ] && [ "$BAD" -eq 0 ]; then
+        echo "  [c51 $b51] 空闲 15s：统计行=$NEW（期望 2-4，5 秒一条）loops=[$LOOPS] wake_timer=[$TIMERS] 稳态越界=$BAD"
+        if [ "$NEW" -ge 2 ] && [ "$NEW" -le 4 ] && [ "$BAD" -eq 0 ]; then
             OK51=$((OK51+1))
         fi
         stop_app
