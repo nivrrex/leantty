@@ -3938,10 +3938,6 @@ impl AppHandler {
             for chunk in paste_chunks(norm) {
                 self.pending_paste.push_back(chunk.into_bytes());
             }
-            self.urgent_render = true;
-            if let Some(w) = self.window.as_ref() {
-                w.request_redraw();
-            }
             return;
         }
         self.paste_text_accepted(norm);
