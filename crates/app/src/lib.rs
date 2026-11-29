@@ -2235,7 +2235,7 @@ impl ApplicationHandler for AppHandler {
                 if let Some(pf) = self.perf_frames.as_mut() {
                     pf.loop_gap_max_us = 0;
                 }
-                self.loop_report_at = Some(now + std::time::Duration::from_secs(1));
+                self.loop_report_at = Some(now + std::time::Duration::from_secs(5));
             }
         }
         // 测试钩子（debug 专有）：预编辑到期清除。必须放在渲染节流之前——静止画面
