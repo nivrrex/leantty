@@ -11,12 +11,14 @@
 - Unix PTY 主端改为非阻塞；写线程分块写入并等待可写。
 - 粘贴阻塞期间收到 Ctrl-C 时丢弃在途粘贴、清空 PTY 输入队列，并中断前台进程组。
 - 隔离 Unix 专属 PTY 控制路径，恢复 Windows 目标编译与 clippy。
+- 大粘贴改用定时唤醒继续排空，不再为每个写入块强制重绘；整帧缓冲拷贝改用 `memcpy`，
+  避免调试构建中的逐像素拷贝和 X11 present 阻塞主循环。
 
 ## 验证
 
 - `cargo nextest run --all`：259 passed / 1 skipped；doctest 通过。
 - debug/release clippy：0 告警；release 构建：0 告警。
-- `scripts/gates.sh`：10/10 通过；E2E 136 passed / 0 failed，GPU 轮 10 passed / 0 failed。
+- `scripts/gates.sh`：10/10 通过；E2E 137 passed / 0 failed，GPU 轮 10 passed / 0 failed。
 - Windows GNU 目标 `cargo check --workspace --tests` 与 clippy：通过。
 - Windows 发布 exe 在 Wine 11 下执行 `--version` 与 `--help`：通过，版本为 0.2.17。
 
@@ -24,8 +26,8 @@
 
 | 文件 | 大小 | sha256 |
 |---|---|---|
-| `leantty_0.2.17_amd64.deb` | 3,542,532 B | `ee70c2aea3b4f9f01a198cfa082f8072a982e53a429084e55ab3396b29e2a06c` |
-| `leantty-0.2.17-windows-x86_64.zip` | 5,561,116 B | `c41d0d290dc7b5eed911043ab1f3c45e12f3bae950871e2b966067ebbd3488bc` |
+| `leantty_0.2.17_amd64.deb` | 3,541,312 B | `dc492570adda84a306da61c5364672a3b75223d10f177d545082fa4c9279ea54` |
+| `leantty-0.2.17-windows-x86_64.zip` | 5,562,331 B | `faf9bc2d173b0d7c6204777ab2a07ff31f98f6a2d2a43d0b95c3b2da8914510c` |
 
 ## 未验证
 
