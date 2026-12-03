@@ -1,3 +1,0 @@
-[target.x86_64-pc-windows-gnu]
-linker = "C:\\vt\\checks\\log-linker.bat"
-rustflags = ["-C", "link-arg=-Wl,--no-gc-sections"]
