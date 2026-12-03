@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.18
+
+### Fixed
+- User keyboard bindings are merged with the built-in defaults instead of replacing the whole set.
+  Configs that only define Insert bindings no longer disable `Shift+PageUp`/`Shift+PageDown` or
+  `Ctrl+Shift+C`/`Ctrl+Shift+V`.
+- Added `Shift+Home` / `Shift+End` for scrollback top/bottom.
+
 ## 0.2.17
 
 ### Fixed
