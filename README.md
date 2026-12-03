@@ -97,11 +97,14 @@ leantty -e sh -c 'echo done'                     # 程序退出后窗口随之�
 | 复制选区 | `Ctrl+Shift+C`、`Ctrl+Insert`、鼠标中键 |
 | 粘贴 | `Ctrl+Shift+V`、`Shift+Insert`、鼠标右键 |
 | 回滚 / 前滚 | 鼠标滚轮 |
+| 回滚 / 前滚（键盘） | `Shift+PageUp` / `Shift+PageDown` |
+| 到历史顶部 / 底部 | `Shift+Home` / `Shift+End` |
 | 选词 / 选行 | 双击 / 三击 |
 | 扩展选区 | 拖拽（拖出窗口边缘会持续滚动） |
 | 中断当前命令 | `Ctrl+C` |
 
 绑定可在配置文件的 `[[keyboard.bindings]]` / `[[mouse.bindings]]` 中修改（模板里有示例）。
+用户键盘绑定会与内置默认绑定合并；同一 `key`+`mods` 以用户配置为准。
 
 ## 渲染后端
 

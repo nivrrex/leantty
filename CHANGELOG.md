@@ -13,6 +13,9 @@
   queued input can be discarded, and the foreground process group is interrupted when necessary.
 - Large paste draining now continues on timed wakeups instead of forcing a redraw/present on every
   chunk. This prevents X11 present from blocking the main loop while the terminal screen is unchanged.
+- Keyboard bindings from the config are now merged with the built-in defaults instead of replacing
+  the whole default set. `Shift+PageUp`/`Shift+PageDown` and `Ctrl+Shift+C`/`Ctrl+Shift+V` keep working
+  when the config only defines other keys. Added `Shift+Home`/`Shift+End` for scrollback top/bottom.
 
 ## 0.2.16
 

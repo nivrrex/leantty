@@ -1989,7 +1989,14 @@ impl ApplicationHandler for AppHandler {
                             if c.config.keyboard.bindings.is_empty() {
                                 find_key_binding(&default_key_bindings(), k, &kmods)
                             } else {
-                                find_key_binding(&c.config.keyboard.bindings, k, &kmods)
+                                find_key_binding(
+                                    &merged_key_bindings(
+                                        default_key_bindings(),
+                                        &c.config.keyboard.bindings,
+                                    ),
+                                    k,
+                                    &kmods,
+                                )
                             }
                         })
                     });
@@ -4200,6 +4207,27 @@ fn vt_mods_from(m: &ModifiersState) -> Mods {
     mods
 }
 
+/// 合并内置键盘绑定与用户绑定：用户同 key+mods 绑定覆盖内置项。
+///
+/// 用户配置非空时也不能丢掉内置滚动/复制粘贴键；否则只写 Insert 两类绑定
+/// 就会静默禁用 Shift+PageUp/PageDown 与 Ctrl+Shift+C/V。
+fn merged_key_bindings(
+    mut defaults: Vec<config::Binding>,
+    user: &[config::Binding],
+) -> Vec<config::Binding> {
+    defaults.retain(|d| {
+        !user.iter().any(|u| {
+            u.key.as_deref().is_some_and(|uk| {
+                d.key
+                    .as_deref()
+                    .is_some_and(|dk| key_matches(dk, uk) || key_matches(uk, dk))
+            }) && u.mods == d.mods
+        })
+    });
+    defaults.extend_from_slice(user);
+    defaults
+}
+
 /// 鼠标绑定查表（同按钮后者覆盖前者——规格任务 2.5；纯函数可单测）。
 fn find_binding(
     bindings: &[config::Binding],
@@ -4301,7 +4329,6 @@ fn default_key_bindings() -> Vec<config::Binding> {
     vec![
         config::Binding {
             mouse: None,
-            // 键盘滚动回看：只 Shift（不能复用 cm，它含 control=true）
             key: Some("PageUp".to_string()),
             mods: ConfigMods {
                 control: false,
@@ -4325,6 +4352,32 @@ fn default_key_bindings() -> Vec<config::Binding> {
                 meta: false,
             },
             action: ConfigAction::ScrollPageDown,
+        },
+        config::Binding {
+            mouse: None,
+            key: Some("Home".to_string()),
+            mods: ConfigMods {
+                control: false,
+                shift: true,
+                alt: false,
+                super_: false,
+                hyper: false,
+                meta: false,
+            },
+            action: ConfigAction::ScrollToTop,
+        },
+        config::Binding {
+            mouse: None,
+            key: Some("End".to_string()),
+            mods: ConfigMods {
+                control: false,
+                shift: true,
+                alt: false,
+                super_: false,
+                hyper: false,
+                meta: false,
+            },
+            action: ConfigAction::ScrollToBottom,
         },
         config::Binding {
             mouse: None,
@@ -4864,6 +4917,69 @@ mod binding_tests {
         assert_eq!(
             find_key_binding(&kb, "v", &ctrl_shift),
             Some(ConfigAction::Paste)
+        );
+        let shift = ConfigMods {
+            control: false,
+            shift: true,
+            alt: false,
+            super_: false,
+            hyper: false,
+            meta: false,
+        };
+        assert_eq!(
+            find_key_binding(&kb, "PageUp", &shift),
+            Some(ConfigAction::ScrollPageUp)
+        );
+        assert_eq!(
+            find_key_binding(&kb, "PageDown", &shift),
+            Some(ConfigAction::ScrollPageDown)
+        );
+        assert_eq!(
+            find_key_binding(&kb, "Home", &shift),
+            Some(ConfigAction::ScrollToTop)
+        );
+        assert_eq!(
+            find_key_binding(&kb, "End", &shift),
+            Some(ConfigAction::ScrollToBottom)
+        );
+    }
+
+    #[test]
+    fn merged_bindings_keep_defaults_and_user_overrides() {
+        let user = vec![
+            config::Binding {
+                mouse: None,
+                key: Some("Insert".to_string()),
+                mods: mods(true, false),
+                action: ConfigAction::Copy,
+            },
+            config::Binding {
+                mouse: None,
+                key: Some("PageUp".to_string()),
+                mods: mods(false, true),
+                action: ConfigAction::ScrollToBottom,
+            },
+        ];
+        let merged = merged_key_bindings(default_key_bindings(), &user);
+        assert_eq!(
+            find_key_binding(&merged, "PageDown", &mods(false, true)),
+            Some(ConfigAction::ScrollPageDown),
+            "未被用户覆盖的内置 Shift+PageDown 必须保留"
+        );
+        assert_eq!(
+            find_key_binding(&merged, "Home", &mods(false, true)),
+            Some(ConfigAction::ScrollToTop),
+            "内置 Shift+Home 必须保留"
+        );
+        assert_eq!(
+            find_key_binding(&merged, "PageUp", &mods(false, true)),
+            Some(ConfigAction::ScrollToBottom),
+            "用户同键绑定必须覆盖内置项"
+        );
+        assert_eq!(
+            find_key_binding(&merged, "Insert", &mods(true, false)),
+            Some(ConfigAction::Copy),
+            "用户独有绑定必须保留"
         );
     }
 }

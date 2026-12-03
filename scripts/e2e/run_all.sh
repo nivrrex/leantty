@@ -2971,7 +2971,7 @@ else
     if [ "$OK65" -eq "$TOT65" ]; then echo "PASS case65-pageup-forward ($OK65/$TOT65)"; PASS=$((PASS+1)); else echo "FAIL case65-pageup-forward ($OK65/$TOT65)"; FAIL=$((FAIL+1)); fi
 
     LOG66="$OUT/case66.log"; CFG66="$OUT/case66.toml"
-    printf '[renderer]\nbackend = "cpu"\n[window]\ndimensions = { columns = 100, lines = 24 }\n[terminal.shell]\nprogram = "/usr/bin/python3"\nargs = ["%s/scripts/e2e/keyprobe.py", "--mode", "legacy", "--log", "%s", "--settle", "0.4"]\n' "$ROOT" "$LOG66" > "$CFG66"
+    printf '[renderer]\nbackend = "cpu"\n[window]\ndimensions = { columns = 100, lines = 24 }\n[terminal.shell]\nprogram = "/usr/bin/python3"\nargs = ["%s/scripts/e2e/keyprobe.py", "--mode", "legacy", "--log", "%s", "--settle", "0.4"]\n[[keyboard.bindings]]\nkey = "Insert"\nmods = "Control"\naction = "Copy"\n[[keyboard.bindings]]\nkey = "Insert"\nmods = "Shift"\naction = "Paste"\n' "$ROOT" "$LOG66" > "$CFG66"
     rm -f "$LOG66"
     LEANTTY_CONFIG="$CFG66" SHELL=/bin/dash "$LEANTTY_REL" >/dev/null 2>/dev/null &
     LEANTTY_PID=$!
@@ -2984,10 +2984,12 @@ else
         x11 xdotool key a; sleep 0.3
         x11 xdotool key shift+Page_Up; sleep 0.3
         x11 xdotool key shift+Page_Down; sleep 0.3
+        x11 xdotool key shift+Home; sleep 0.3
+        x11 xdotool key shift+End; sleep 0.3
         x11 xdotool key a; sleep 0.4
         MID=$(awk '/^[0-9]+ IN /{rec[++n]=$3} END{first=0;last=0;for(i=1;i<=n;i++) if(rec[i]=="61"){first=i;break} for(i=n;i>=1;i--) if(rec[i]=="61"){last=i;break} out=""; if(first>0&&last>first) for(i=first+1;i<last;i++) out=out rec[i]" "; sub(/ $/,"",out); print out}' "$LOG66")
         SENT=$(grep -c " 61$" "$LOG66")
-        echo "  [c66] Shift+PageUp/Down 期间 pty 收到=[${MID:-<空>}]（期望空），哨兵 a 记录数=$SENT（≥2 才算注入生效）"
+        echo "  [c66] Shift+PageUp/Down/Home/End 期间 pty 收到=[${MID:-<空>}]（期望空），哨兵 a 记录数=$SENT（≥2 才算注入生效）"
         if [ -z "${MID:-}" ] && [ "${SENT:-0}" -ge 2 ]; then
             echo "PASS case66-shift-pageup-no-pty"; PASS=$((PASS+1))
         else
