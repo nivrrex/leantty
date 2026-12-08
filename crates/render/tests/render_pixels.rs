@@ -280,7 +280,7 @@ fn render_selection_inverts_selected_cell() {
         Err(e) => panic!("CpuRenderer::new 失败: {}", e),
     };
     let snap = synth_snapshot();
-    renderer.set_selection(Some((1, 0, 1, 0))); // 仅 B 格（红字、默认黑底）
+    renderer.set_selection(Some((1, 0, 1, 0, false))); // 仅 B 格（红字、默认黑底）
     renderer.render(&snap, 48, 24).expect("render");
     let fb = renderer.framebuffer();
     let w = 16u32;

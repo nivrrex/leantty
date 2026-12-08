@@ -152,7 +152,7 @@ fn bench_case(cols: u16, rows: u16, scale: f64) {
     let (cw, ch) = renderer.cell_metrics(scale);
     let pw = u32::from(cols) * cw;
     let ph = u32::from(rows) * ch;
-    renderer.set_selection(Some((1, 1, cols / 2, rows / 2)));
+    renderer.set_selection(Some((1, 1, cols / 2, rows / 2, false)));
     renderer.set_scrollbar(Some((ph / 3, ph / 6)));
 
     // 冷帧：字形缓存为空的首帧（真实启动路径）
@@ -218,7 +218,7 @@ fn bench_incremental(cols: u16, rows: u16, scale: f64) {
     let (cw, ch) = r.cell_metrics(scale);
     let pw = u32::from(cols) * cw;
     let ph = u32::from(rows) * ch;
-    r.set_selection(Some((1, 1, cols / 2, rows / 2)));
+    r.set_selection(Some((1, 1, cols / 2, rows / 2, false)));
     r.set_scrollbar(Some((ph / 3, ph / 6)));
     // 预热（含整屏首帧）
     let mut snap = base.clone();

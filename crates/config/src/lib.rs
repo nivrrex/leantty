@@ -37,6 +37,7 @@ pub enum Action {
     ScrollPageDown,
     ScrollToTop,
     ScrollToBottom,
+    ExpandSelection,
     None,
 }
 
@@ -51,6 +52,7 @@ impl FromStr for Action {
             "ScrollPageDown" => Ok(Action::ScrollPageDown),
             "ScrollToTop" => Ok(Action::ScrollToTop),
             "ScrollToBottom" => Ok(Action::ScrollToBottom),
+            "ExpandSelection" => Ok(Action::ExpandSelection),
             "None" => Ok(Action::None),
             _ => Err(()),
         }
@@ -403,7 +405,7 @@ impl Default for Config {
                 synthetic_bold: true,
             },
             selection: SelectionConfig {
-                save_to_clipboard: true,
+                save_to_clipboard: false,
                 semantic_escape_chars: ",│`|:\"' ()[]{}<>".to_string(),
             },
             colors: Colors {

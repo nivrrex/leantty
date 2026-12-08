@@ -38,7 +38,7 @@ pub struct DecideCtx<'a> {
     pub fg_default: u32,
     /// 流式（阅读顺序）选区：(anchor_row, anchor_col, focus_row, focus_col)，
     /// 均为视口坐标；`None` 表示无选区。
-    pub selection: Option<(u16, u16, u16, u16)>,
+    pub selection: Option<(u16, u16, u16, u16, bool)>,
     pub palette: &'a Palette,
     pub draw_bold_with_bright: bool,
 }
@@ -54,29 +54,37 @@ pub fn decide(cell: &Cell, ctx: &DecideCtx<'_>) -> CellDecision {
     } else {
         1
     };
-    let in_sel = ctx.selection.is_some_and(|(ar, ac, fr, fc)| {
-        let (start_row, start_col, end_row, end_col) = if ar <= fr {
-            (ar, ac, fr, fc)
-        } else {
-            (fr, fc, ar, ac)
-        };
+    let in_sel = ctx.selection.is_some_and(|(ar, ac, fr, fc, rect)| {
         let cols = ctx.row_len.max(1) as u16;
         let last = cols.saturating_sub(1);
         let row = ctx.y as u16;
         let col = ctx.x as u16;
-        if row < start_row || row > end_row {
+        let (r0, r1) = (ar.min(fr), ar.max(fr));
+        let (c0, c1) = (ac.min(fc), ac.max(fc).min(last));
+        if row < r0 || row > r1 {
             return false;
         }
-        let (c0, c1) = if start_row == end_row {
-            (start_col.min(end_col), start_col.max(end_col))
-        } else if row == start_row {
-            (start_col, last)
-        } else if row == end_row {
-            (0, end_col.min(last))
+        if rect || r0 == r1 {
+            col >= c0 && col <= c1
+        } else if ar <= fr {
+            // 向下拖：首行 anchor 列到行尾，末行行首到 focus 列。
+            if row == r0 {
+                col >= ac
+            } else if row == r1 {
+                col <= fc.min(last)
+            } else {
+                true
+            }
         } else {
-            (0, last)
-        };
-        col >= c0 && col <= c1
+            // 向上拖：首行行首到 focus 列，末行 anchor 列到行尾。
+            if row == r0 {
+                col <= fc.min(last)
+            } else if row == r1 {
+                col >= ac
+            } else {
+                true
+            }
+        }
     });
     let sel = in_sel && !is_tail;
     let orig_bg = cell.bg.map(rgb_to_u32).unwrap_or(ctx.bg_default);
@@ -193,12 +201,36 @@ mod tests {
     }
 
     #[test]
+    fn rect_selection_uses_same_columns_on_all_rows() {
+        let p = Palette::default();
+        let c = cell();
+        let mut cx = ctx(&p);
+        cx.row_len = 10;
+        cx.selection = Some((0, 2, 2, 4, true));
+        cx.y = 0;
+        cx.x = 3;
+        assert!(decide(&c, &cx).bg != cx.bg_default, "矩形首行第 3 列应选中");
+        cx.y = 1;
+        cx.x = 1;
+        assert_eq!(
+            decide(&c, &cx).bg,
+            cx.bg_default,
+            "矩形中间行第 1 列不应选中"
+        );
+        cx.x = 3;
+        assert!(
+            decide(&c, &cx).bg != cx.bg_default,
+            "矩形中间行第 3 列应选中"
+        );
+    }
+
+    #[test]
     fn selection_overrides_inverse() {
         let p = Palette::default();
         let mut c = cell();
         c.inverse = true;
         let mut cx = ctx(&p);
-        cx.selection = Some((0, 0, 10, 10)); // (ar, ac, fr, fc)：第 0 行第 0 列 → 第 10 行第 10 列
+        cx.selection = Some((0, 0, 10, 10, false)); // (ar, ac, fr, fc)：第 0 行第 0 列 → 第 10 行第 10 列
         let d = decide(&c, &cx);
         // 选区：底色=原前景(白)、字色=原背景(黑)
         assert_eq!(d.blend_bg, 0xFFFFFF);

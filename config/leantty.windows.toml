@@ -73,8 +73,8 @@ text_gamma = 1.0
 backend = "auto"
 
 [selection]
-# Also copy selections to the system clipboard.
-save_to_clipboard = true
+# Also copy selections to the system clipboard (Alacritty default: false).
+save_to_clipboard = false
 # Characters treated as word boundaries for double-click selection.
 semantic_escape_chars = ",│`|:\"' ()[]{}<>"
 
@@ -113,11 +113,11 @@ white = "#c0caf5"
 # Key and mouse bindings (these are the defaults).
 [[mouse.bindings]]
 mouse = "Middle"
-action = "Copy"
+action = "Paste"
 
 [[mouse.bindings]]
 mouse = "Right"
-action = "Paste"
+action = "ExpandSelection"
 
 [[keyboard.bindings]]
 key = "Insert"

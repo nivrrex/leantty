@@ -162,7 +162,7 @@ impl Harness {
     fn sync_appearance(
         &mut self,
         snap: &FrameSnapshot,
-        sel: Option<(u16, u16, u16, u16)>,
+        sel: Option<(u16, u16, u16, u16, bool)>,
         sb: Option<(u32, u32)>,
         pre: Option<PreeditOverlay>,
     ) {
@@ -262,11 +262,11 @@ fn incremental_matches_full_pixel_exact() {
     };
 
     // 4) 选区变化（app 侧会标脏涉及行；这里模拟该行为）
-    let mut last_sel: Option<(u16, u16, u16, u16)> = None;
+    let mut last_sel: Option<(u16, u16, u16, u16, bool)> = None;
     for (i, sel) in [
-        Some((1u16, 1u16, 10, 3)),
-        Some((5, 2, 20, 6)),
-        Some((0, 0, 39, 11)),
+        Some((1u16, 1u16, 10, 3, false)),
+        Some((5, 2, 20, 6, false)),
+        Some((0, 0, 39, 11, false)),
         None,
     ]
     .into_iter()
@@ -275,10 +275,10 @@ fn incremental_matches_full_pixel_exact() {
         h.sync_appearance(&snap, sel, None, None);
         // app 侧行为：选区变化时旧区域与新区域的行都标脏（含变为 None 时清旧区域）。
         if sel != last_sel {
-            if let Some((ar, _, fr, _)) = last_sel {
+            if let Some((ar, _, fr, _, _)) = last_sel {
                 snap.mark_rows_dirty(ar.min(fr), ar.max(fr));
             }
-            if let Some((ar, _, fr, _)) = sel {
+            if let Some((ar, _, fr, _, _)) = sel {
                 snap.mark_rows_dirty(ar.min(fr), ar.max(fr));
             }
             last_sel = sel;
@@ -357,7 +357,7 @@ fn incremental_random_sequence_3000_steps() {
         return;
     };
     let mut snap = synth(cols, rows, seed);
-    let mut sel: Option<(u16, u16, u16, u16)> = None;
+    let mut sel: Option<(u16, u16, u16, u16, bool)> = None;
     let mut sb: Option<(u32, u32)> = None;
     let mut pre: Option<PreeditOverlay> = None;
     let mut preedit_text = String::new();
@@ -456,12 +456,12 @@ fn incremental_random_sequence_3000_steps() {
                 let r0 = (rnd() % rows as u32) as u16;
                 let r1 = (rnd() % rows as u32) as u16;
                 // 阶段 8A：选区元组语义为 (anchor_row, anchor_col, focus_row, focus_col)
-                let new_sel = Some((r0, c0, r1, c1));
+                let new_sel = Some((r0, c0, r1, c1, false));
                 if new_sel != sel {
-                    if let Some((ar, _, fr, _)) = sel {
+                    if let Some((ar, _, fr, _, _)) = sel {
                         snap.mark_rows_dirty(ar.min(fr), ar.max(fr));
                     }
-                    if let Some((ar, _, fr, _)) = new_sel {
+                    if let Some((ar, _, fr, _, _)) = new_sel {
                         snap.mark_rows_dirty(ar.min(fr), ar.max(fr));
                     }
                     sel = new_sel;
@@ -600,7 +600,7 @@ fn scroll_sequence_matches_full() {
         }
         next.dirty_rows.iter_mut().for_each(|d| *d = true);
         next.full_redraw = false;
-        let sel = Some((0u16, 2u16, 20, 6));
+        let sel = Some((0u16, 2u16, 20, 6, false));
         h.sync_appearance(&next, sel, None, None);
         // 模拟 app 侧选区脏
         next.mark_rows_dirty(2, 6);

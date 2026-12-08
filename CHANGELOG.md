@@ -7,6 +7,10 @@
   Configs that only define Insert bindings no longer disable `Shift+PageUp`/`Shift+PageDown` or
   `Ctrl+Shift+C`/`Ctrl+Shift+V`.
 - Added `Shift+Home` / `Shift+End` for scrollback top/bottom.
+- Mouse selection now follows Alacritty more closely: 400 ms multi-click, double-click word,
+  triple-click line, Ctrl+drag rectangular selection, right-click expand, middle-click PRIMARY
+  paste on Linux, release-to-copy, and Shift bypasses mouse reporting. `selection.save_to_clipboard`
+  now defaults to false; explicit copy still writes CLIPBOARD.
 
 ## 0.2.17
 

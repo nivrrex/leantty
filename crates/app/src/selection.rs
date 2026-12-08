@@ -21,6 +21,8 @@ pub struct CellPos {
 pub struct Selection {
     pub anchor: CellPos,
     pub focus: CellPos,
+    /// 矩形块选（Ctrl+左键拖拽）；持久到选区结束，复制也必须按矩形提取。
+    pub rect: bool,
 }
 
 /// 视口行→内容绝对行（offset_from_top=scrollback 顶起视口偏移）。
@@ -55,6 +57,15 @@ impl Selection {
         Self {
             anchor: pos,
             focus: pos,
+            rect: false,
+        }
+    }
+
+    pub fn new_rect(pos: CellPos, rect: bool) -> Self {
+        Self {
+            anchor: pos,
+            focus: pos,
+            rect,
         }
     }
 
@@ -186,6 +197,49 @@ pub fn word_region_cells(cells: &[Cell], focus_col: u16, escape_chars: &str) -> 
         end -= 1;
     }
     (start, end)
+}
+
+/// 复制文本：流式用阅读顺序，矩形用逐行同列范围（每行之间保留硬换行）。
+pub fn extract_text_for_selection(
+    rows: &[(&[Cell], bool)],
+    spans: &[(u16, u16)],
+    cols: u16,
+    rect: bool,
+) -> String {
+    if rect {
+        return extract_text_stream_rect(rows, spans, cols);
+    }
+    extract_text_stream(rows, spans, cols)
+}
+
+/// 矩形选区逐行同列范围；每一物理行之间保留换行（软折行也保留）。
+pub fn stream_spans_rect(anchor: CellPos, focus: CellPos, rows: u16, cols: u16) -> Vec<(u16, u16)> {
+    if rows == 0 || cols == 0 {
+        return Vec::new();
+    }
+    let c0 = anchor.col.min(focus.col);
+    let c1 = anchor.col.max(focus.col).min(cols.saturating_sub(1));
+    (0..rows).map(|_| (c0, c1)).collect()
+}
+
+/// 矩形选区文本提取：逐行同列范围，每行之间保留硬换行。
+pub fn extract_text_stream_rect(
+    rows: &[(&[Cell], bool)],
+    spans: &[(u16, u16)],
+    cols: u16,
+) -> String {
+    let mut out = String::new();
+    for (idx, (cells, _)) in rows.iter().enumerate() {
+        let Some(&(c0, c1)) = spans.get(idx) else {
+            continue;
+        };
+        if idx > 0 {
+            out.push('\n');
+        }
+        let seg = extract_rows(&[(cells, false)], c0, c1.min(cols.saturating_sub(1)));
+        out.push_str(&seg);
+    }
+    out
 }
 
 /// 流式选区文本提取：逐行按各自列范围取内容，软折行处不插换行（与 `extract_text` 同规则）。
@@ -419,6 +473,27 @@ mod tests {
             dirty_rows: vec![true; rows_n as usize],
             full_redraw: true,
         }
+    }
+
+    #[test]
+    fn rect_selection_keeps_same_columns_and_hard_lines() {
+        let snap = snap_multi(vec![
+            (vec![cell("AB", CellWide::Narrow)], true),
+            (vec![cell("CD", CellWide::Narrow)], false),
+        ]);
+        assert_eq!(extract_text(&snap, (0, 0, 0, 1)), "ABCD");
+        let rows: Vec<(&[Cell], bool)> = snap
+            .cells
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (c.as_slice(), snap.wrapped[i]))
+            .collect();
+        let spans = stream_spans_rect(CellPos { col: 0, row: 0 }, CellPos { col: 1, row: 1 }, 2, 2);
+        assert_eq!(
+            extract_text_stream_rect(&rows, &spans, 2),
+            "AB\nCD",
+            "矩形选区保留每一物理行"
+        );
     }
 
     #[test]

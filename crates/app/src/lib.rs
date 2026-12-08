@@ -486,7 +486,8 @@ pub use paste::{
 pub use scrollbar::{ScrollbarGeom, scrollbar_geometry, track_y_to_offset};
 pub use selection::{
     CellPos, Selection, abs_to_viewport, auto_scroll_step, extract_rows, extract_text,
-    extract_text_stream, selection_viewport_region, stream_row_range, viewport_to_abs,
+    extract_text_for_selection, extract_text_stream, extract_text_stream_rect,
+    selection_viewport_region, stream_row_range, stream_spans_rect, viewport_to_abs,
     word_region_cells,
 };
 
@@ -611,6 +612,14 @@ const RENDER_MIN_INTERVAL: Duration = Duration::from_millis(8);
 /// 粘贴排空间隔：排空进度不产生画面变化时，用定时唤醒继续写 PTY，避免强制 present。
 const PASTE_DRAIN_INTERVAL: Duration = Duration::from_millis(8);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DragMode {
+    None,
+    Simple,
+    Word,
+    Line,
+}
+
 type SoftSurface = softbuffer::Surface<winit::event_loop::OwnedDisplayHandle, Rc<Window>>;
 
 /// 应用程序配置。
@@ -694,6 +703,7 @@ impl App {
             mouse_down: false,
             last_click: None,
             click_count: 0,
+            drag_mode: DragMode::None,
             clipboard: None,
             pending_paste: VecDeque::new(),
             last_mouse_pos: None,
@@ -913,7 +923,7 @@ impl RendererBackend {
     }
 
     /// 选区高亮（网格坐标，含端点）。
-    pub fn set_selection(&mut self, region: Option<(u16, u16, u16, u16)>) {
+    pub fn set_selection(&mut self, region: Option<(u16, u16, u16, u16, bool)>) {
         match self {
             Self::Cpu(r) => r.set_selection(region),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -1299,6 +1309,8 @@ struct AppHandler {
     /// 上次点击（时刻+位置），双击/三击检测（<300ms 同格递增）。
     last_click: Option<(Instant, CellPos)>,
     click_count: u8,
+    /// 拖动模式（简单/词/行）；决定拖动时如何扩展已建立的选区。
+    drag_mode: DragMode,
     /// 剪贴板（主线程持有；arboard X11 所有权语义：set 后持有者存活至进程退出）。
     clipboard: Option<ArboardClipboard>,
     /// 大段粘贴分块队列（字节块；每轮按预算排空，剩余靠 request_redraw 继续）。
@@ -1330,7 +1342,7 @@ struct AppHandler {
     /// 上次应用的窗口标题（避免每帧重复 set_title）。
     last_title: Option<String>,
     /// 上次渲染时的选区区域（绝对坐标），用于选区叠加层脏判定。
-    last_sel_region: Option<(u16, u16, u16, u16)>,
+    last_sel_region: Option<(u16, u16, u16, u16, bool)>,
     /// 上次渲染时的视口偏移（变化即整屏重绘：视口滚动不做位移复用）。
     last_render_offset: usize,
     /// 强制整屏重绘（仅 debug：LEANTTY_FORCE_FULL_REDRAW=1，用于 e2e 增量/全量对拍）。
@@ -2440,6 +2452,7 @@ impl ApplicationHandler for AppHandler {
                         col: sel.focus.col,
                         row: visible_max.min(max_abs as usize) as u16,
                     },
+                    rect: sel.rect,
                 });
             }
         }
@@ -2553,8 +2566,8 @@ impl ApplicationHandler for AppHandler {
                 auto_scroll_step(self.offset_from_top, self.auto_scroll, sb, self.rows);
             self.offset_from_top = new_offset;
             self.follow_bottom = new_offset >= sb;
-            if let Some(sel) = self.selection.as_mut() {
-                sel.set_focus(CellPos {
+            if let Some(sel) = self.selection {
+                self.extend_selection_abs(CellPos {
                     col: sel.focus.col,
                     row: focus_abs as u16,
                 });
@@ -2622,13 +2635,19 @@ impl ApplicationHandler for AppHandler {
                         };
                         let (ar, ac) = clamp(s.anchor)?;
                         let (fr, fc) = clamp(s.focus)?;
-                        Some((ar.saturating_sub(top), ac, fr.saturating_sub(top), fc))
+                        Some((
+                            ar.saturating_sub(top),
+                            ac,
+                            fr.saturating_sub(top),
+                            fc,
+                            s.rect,
+                        ))
                     });
                     if vis_region != self.last_sel_region {
-                        if let Some((ar, _, fr, _)) = self.last_sel_region {
+                        if let Some((ar, _, fr, _, _)) = self.last_sel_region {
                             snap.mark_rows_dirty(ar.min(fr), ar.max(fr));
                         }
-                        if let Some((ar, _, fr, _)) = vis_region {
+                        if let Some((ar, _, fr, _, _)) = vis_region {
                             snap.mark_rows_dirty(ar.min(fr), ar.max(fr));
                         }
                         self.last_sel_region = vis_region;
@@ -3178,12 +3197,17 @@ impl AppHandler {
     /// 否则走选区（左键）与绑定（中/右键）。Shift 绕过上报。
     fn on_mouse_input(&mut self, state: ElementState, button: MouseButton) {
         let shift = self.mods_state.shift_key();
+        if state == ElementState::Pressed && button != MouseButton::Left {
+            self.click_count = 0;
+            self.last_click = None;
+        }
         if !shift
             && self
                 .vt
                 .as_ref()
                 .is_some_and(|v| v.is_mouse_tracking().unwrap_or(false))
         {
+            self.mouse_down = state == ElementState::Pressed;
             // 位置先算（避免与下方 vt/pty 可变借用冲突）。
             let pos = self
                 .last_mouse_pos
@@ -3216,13 +3240,16 @@ impl AppHandler {
             return;
         }
         if state != ElementState::Pressed {
-            if button == MouseButton::Left {
+            if button == MouseButton::Left || button == MouseButton::Right {
                 self.scrollbar_drag = false;
                 self.mouse_down = false;
                 self.auto_scroll = 0;
-                if self.selection.is_some() {
-                    self.commit_selection();
+                match self.selection {
+                    Some(sel) if sel.anchor == sel.focus => self.selection = None,
+                    Some(_) => self.commit_selection(false),
+                    None => {}
                 }
+                self.drag_mode = DragMode::None;
             }
             return;
         }
@@ -3251,13 +3278,25 @@ impl AppHandler {
                             col: pos.col,
                             row: viewport_to_abs(pos.row, self.offset_from_top) as u16,
                         });
+                    } else if let Some(pos) = pos {
+                        let abs = CellPos {
+                            col: pos.col,
+                            row: viewport_to_abs(pos.row, self.offset_from_top) as u16,
+                        };
+                        self.selection = Some(Selection::new(abs));
                     }
                 } else {
                     self.start_selection();
                 }
             }
-            MouseButton::Middle => self.run_mouse_binding(ConfigMouse::Middle),
-            MouseButton::Right => self.run_mouse_binding(ConfigMouse::Right),
+            MouseButton::Middle => {
+                self.click_count = 0;
+                self.run_mouse_binding(ConfigMouse::Middle);
+            }
+            MouseButton::Right => {
+                self.click_count = 0;
+                self.run_mouse_binding(ConfigMouse::Right);
+            }
             _ => {}
         }
     }
@@ -3287,13 +3326,10 @@ impl AppHandler {
             }
             return;
         }
-        let pos = self.pixel_to_cell(position);
         if self.mouse_down
-            && let Some(sel) = self.selection.as_mut()
-            && let Some(pos) = pos
+            && let Some(pos) = self.pixel_to_cell(position)
         {
-            // 拖拽扩展：行号转绝对坐标（滚动时选区跟随内容）。
-            sel.set_focus(CellPos {
+            self.extend_selection_abs(CellPos {
                 col: pos.col,
                 row: viewport_to_abs(pos.row, self.offset_from_top) as u16,
             });
@@ -3587,7 +3623,7 @@ impl AppHandler {
         };
         let now = Instant::now();
         let count = match self.last_click {
-            Some((t, p)) if t.elapsed() < Duration::from_millis(300) && p == pos => {
+            Some((t, _)) if t.elapsed() < Duration::from_millis(400) => {
                 self.click_count.saturating_add(1)
             }
             _ => 1,
@@ -3595,41 +3631,139 @@ impl AppHandler {
         self.click_count = count;
         self.last_click = Some((now, abs_pos));
         self.mouse_down = true;
-        let region = match count {
-            2 => self
-                .word_region_at(pos.row, pos.col)
-                .map(|(sc, ec)| Selection {
-                    anchor: CellPos {
-                        col: sc,
-                        row: abs_pos.row,
-                    },
-                    focus: CellPos {
-                        col: ec,
-                        row: abs_pos.row,
-                    },
+        let ctrl = self.mods_state.control_key();
+        // Alacritty: Ctrl 强制简单矩形选择，不进入选词/选行。
+        let effective_count = if count > 3 { 1 } else { count };
+        if count > 3 {
+            self.click_count = 1;
+        }
+        let selected = if ctrl {
+            Some((Selection::new_rect(abs_pos, true), DragMode::Simple))
+        } else {
+            match effective_count {
+                2 => self.word_region_at(pos.row, pos.col).map(|(sc, ec)| {
+                    (
+                        Selection {
+                            anchor: CellPos {
+                                col: sc,
+                                row: abs_pos.row,
+                            },
+                            focus: CellPos {
+                                col: ec,
+                                row: abs_pos.row,
+                            },
+                            rect: false,
+                        },
+                        DragMode::Word,
+                    )
                 }),
-            3 => Some(Selection {
+                3 => Some((
+                    Selection {
+                        anchor: CellPos {
+                            col: 0,
+                            row: abs_pos.row,
+                        },
+                        focus: CellPos {
+                            col: self.cols.saturating_sub(1),
+                            row: abs_pos.row,
+                        },
+                        rect: false,
+                    },
+                    DragMode::Line,
+                )),
+                _ => Some((Selection::new_rect(abs_pos, ctrl), DragMode::Simple)),
+            }
+        };
+        if let Some((region, mode)) = selected {
+            self.drag_mode = mode;
+            self.selection = Some(region);
+        } else {
+            self.drag_mode = DragMode::None;
+            self.selection = None;
+        }
+        if count == 1
+            && let Some(w) = self.window.as_ref()
+        {
+            w.request_redraw();
+        }
+    }
+
+    /// 右键扩展：把现有选区的 focus 移到当前指针；无选区不新建。
+    fn expand_selection_to_cursor(&mut self) {
+        let Some(pos) = self.last_mouse_pos.and_then(|p| self.pixel_to_cell(p)) else {
+            return;
+        };
+        let abs = CellPos {
+            col: pos.col,
+            row: viewport_to_abs(pos.row, self.offset_from_top) as u16,
+        };
+        if let Some(sel) = self.selection.as_mut() {
+            sel.set_focus(abs);
+            sel.rect = false;
+        }
+    }
+
+    /// 按当前拖动模式把选区扩展到绝对格坐标。
+    ///
+    /// 简单模式直接移动 focus；词/行模式用当前指针所在词/行与按下时的基础范围合并。
+    fn extend_selection_abs(&mut self, abs: CellPos) {
+        let Some(sel) = self.selection else {
+            return;
+        };
+        let next = match self.drag_mode {
+            DragMode::Word => {
+                let viewport_row = abs
+                    .row
+                    .saturating_sub(self.offset_from_top.min(u16::MAX as usize) as u16)
+                    .min(self.rows.saturating_sub(1));
+                self.word_region_at(viewport_row, abs.col).map(|(sc, ec)| {
+                    let word = Selection {
+                        anchor: CellPos {
+                            col: sc,
+                            row: abs.row,
+                        },
+                        focus: CellPos {
+                            col: ec,
+                            row: abs.row,
+                        },
+                        rect: false,
+                    };
+                    if word.anchor.row < sel.anchor.row
+                        || (word.anchor.row == sel.anchor.row && word.anchor.col < sel.anchor.col)
+                    {
+                        Selection {
+                            anchor: word.anchor,
+                            focus: sel.focus,
+                            rect: false,
+                        }
+                    } else {
+                        Selection {
+                            anchor: sel.anchor,
+                            focus: word.focus,
+                            rect: false,
+                        }
+                    }
+                })
+            }
+            DragMode::Line => Some(Selection {
                 anchor: CellPos {
                     col: 0,
-                    row: abs_pos.row,
+                    row: sel.anchor.row,
                 },
                 focus: CellPos {
                     col: self.cols.saturating_sub(1),
-                    row: abs_pos.row,
+                    row: abs.row,
                 },
+                rect: false,
             }),
-            _ => Some(Selection::new(abs_pos)),
-        };
-        // 单击（count==1）不留可见标记，并清除既有选区；拖动时 focus 变化才出现。
-        match region {
-            Some(r) if count == 1 => {
-                self.selection = Some(r);
-                if let Some(w) = self.window.as_ref() {
-                    w.request_redraw();
-                }
+            DragMode::Simple | DragMode::None => {
+                let mut next = sel;
+                next.set_focus(abs);
+                Some(next)
             }
-            Some(r) => self.selection = Some(r),
-            None => self.selection = None,
+        };
+        if let Some(next) = next {
+            self.selection = Some(next);
         }
     }
 
@@ -3646,8 +3780,12 @@ impl AppHandler {
         Some(word_region_cells(cells, focus_col, &escape))
     }
 
-    /// 选区定型/复制：提取文本写 PRIMARY；save_to_clipboard 时兼写 CLIPBOARD。
-    fn commit_selection(&mut self) {
+    /// 选区定型/复制。
+    ///
+    /// `explicit=true`（Ctrl+Shift+C）总是写 CLIPBOARD；鼠标释放只写 PRIMARY，
+    /// 仅当 `selection.save_to_clipboard=true` 时额外写 CLIPBOARD（Alacritty 默认 false）。
+    /// Windows 没有 PRIMARY，因此释放时回落 CLIPBOARD。
+    fn commit_selection(&mut self, explicit: bool) {
         let Some(sel) = self.selection else {
             return;
         };
@@ -3682,19 +3820,27 @@ impl AppHandler {
                     })
                 })
                 .collect();
-            let spans: Vec<(u16, u16)> = (top_abs..=bot_abs)
-                .filter_map(|row| stream_row_range(anchor, focus, row, cols))
-                .collect();
-            extract_text_stream(&rows, &spans, cols)
+            let spans: Vec<(u16, u16)> = if sel.rect {
+                stream_spans_rect(anchor, focus, v1 - v0 + 1, cols)
+            } else {
+                (top_abs..=bot_abs)
+                    .filter_map(|row| stream_row_range(anchor, focus, row, cols))
+                    .collect()
+            };
+            extract_text_for_selection(&rows, &spans, cols, sel.rect)
         } else {
             match vt.rows_text(top_abs as usize, bot_abs as usize, cols) {
                 Ok(history) => {
                     let rows_ref: Vec<(&[Cell], bool)> =
                         history.iter().map(|(cs, w)| (cs.as_slice(), *w)).collect();
-                    let spans: Vec<(u16, u16)> = (top_abs..=bot_abs)
-                        .filter_map(|row| stream_row_range(anchor, focus, row, cols))
-                        .collect();
-                    extract_text_stream(&rows_ref, &spans, cols)
+                    let spans: Vec<(u16, u16)> = if sel.rect {
+                        stream_spans_rect(anchor, focus, bot_abs - top_abs + 1, cols)
+                    } else {
+                        (top_abs..=bot_abs)
+                            .filter_map(|row| stream_row_range(anchor, focus, row, cols))
+                            .collect()
+                    };
+                    extract_text_for_selection(&rows_ref, &spans, cols, sel.rect)
                 }
                 Err(e) => {
                     eprintln!("rows_text: {}", e);
@@ -3708,19 +3854,26 @@ impl AppHandler {
         let Some(clip) = self.clipboard.as_mut() else {
             return;
         };
-        if let Err(e) = clip.set(ClipboardKind::Primary, &text) {
+        // 鼠标释放：Linux 写 PRIMARY。显式复制（Ctrl+Shift+C）只写 CLIPBOARD，
+        // 与 Alacritty 的 Copy 语义一致；Windows 无 PRIMARY，释放时回落 CLIPBOARD。
+        if !explicit
+            && cfg!(unix)
+            && let Err(e) = clip.set(ClipboardKind::Primary, &text)
+        {
             eprintln!("copy primary: {}", e);
         }
         let save = self
             .config
             .as_ref()
             .is_some_and(|c| c.config.selection.save_to_clipboard);
-        if save && let Err(e) = clip.set(ClipboardKind::Clipboard, &text) {
+        if (explicit || save || cfg!(windows))
+            && let Err(e) = clip.set(ClipboardKind::Clipboard, &text)
+        {
             eprintln!("copy clipboard: {}", e);
         }
     }
 
-    /// 鼠标绑定执行：配置查表（为空则内置默认 Middle=Copy/Right=Paste）。
+    /// 鼠标绑定执行：配置查表（为空则内置默认 Middle=PasteSelection/Right=ExpandSelection）。
     fn run_mouse_binding(&mut self, button: ConfigMouse) {
         let mods = config_mods(&self.mods_state);
         let action = self.config.as_ref().and_then(|c| {
@@ -3740,7 +3893,8 @@ impl AppHandler {
     /// 绑定动作执行（复制/粘贴/滚动；None 无操作）。
     fn run_action(&mut self, action: ConfigAction) {
         match action {
-            ConfigAction::Copy => self.commit_selection(),
+            ConfigAction::Copy => self.commit_selection(true),
+            ConfigAction::ExpandSelection => self.expand_selection_to_cursor(),
             ConfigAction::Paste => self.do_paste(ClipboardKind::Clipboard),
             ConfigAction::PasteSelection => self.do_paste(ClipboardKind::Primary),
             ConfigAction::ScrollPageUp => {
@@ -4305,13 +4459,17 @@ fn default_mouse_bindings() -> Vec<config::Binding> {
             mouse: Some(ConfigMouse::Middle),
             key: None,
             mods: none,
-            action: ConfigAction::Copy,
+            action: if cfg!(windows) {
+                ConfigAction::Paste
+            } else {
+                ConfigAction::PasteSelection
+            },
         },
         config::Binding {
             mouse: Some(ConfigMouse::Right),
             key: None,
             mods: none,
-            action: ConfigAction::Paste,
+            action: ConfigAction::ExpandSelection,
         },
     ]
 }
@@ -4895,11 +5053,11 @@ mod binding_tests {
         assert_eq!(mb.len(), 2);
         assert_eq!(
             find_binding(&mb, ConfigMouse::Middle, &mods(false, false)),
-            Some(ConfigAction::Copy)
+            Some(ConfigAction::PasteSelection)
         );
         assert_eq!(
             find_binding(&mb, ConfigMouse::Right, &mods(false, false)),
-            Some(ConfigAction::Paste)
+            Some(ConfigAction::ExpandSelection)
         );
         let kb = default_key_bindings();
         let ctrl_shift = ConfigMods {

@@ -149,7 +149,7 @@ fn selection_keeps_inverse_style_correct() {
     let mut c = cell('H');
     c.inverse = true;
     let mut r = CpuRenderer::new(&settings(), RenderOptions::default(), p).expect("CpuRenderer");
-    r.set_selection(Some((0, 0, 0, 0)));
+    r.set_selection(Some((0, 0, 0, 0, false)));
     let (cw, ch) = r.cell_metrics(1.0);
     let snap = snap_of(vec![c]);
     let pw = cw * snap.cols as u32;

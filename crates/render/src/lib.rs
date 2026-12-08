@@ -285,7 +285,7 @@ pub struct CpuRenderer {
     fb_height: u32,
     /// 选区高亮矩形 (min_col, min_row, max_col, max_row)，含端点；None=无选区。
     /// 由 app 层随选区变化调用 set_selection 更新；渲染层只做反色绘制。
-    selection: Option<(u16, u16, u16, u16)>,
+    selection: Option<(u16, u16, u16, u16, bool)>,
     /// 滚动条拇指几何 (thumb_y, thumb_h)，轨道内 px；None=无滚动条。
     /// 由 app 层每帧 set_scrollbar 更新；渲染层只画轨道+拇指。
     scrollbar: Option<(u32, u32)>,
@@ -431,7 +431,7 @@ impl CpuRenderer {
     }
 
     /// 设置选区矩形（网格坐标，含端点）；None 清除高亮。
-    pub fn set_selection(&mut self, region: Option<(u16, u16, u16, u16)>) {
+    pub fn set_selection(&mut self, region: Option<(u16, u16, u16, u16, bool)>) {
         self.selection = region;
     }
 

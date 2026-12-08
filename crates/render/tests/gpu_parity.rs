@@ -167,7 +167,7 @@ fn parity(cols: u16, rows: u16, scale: f64, text: &str) {
     };
     let mut snap = frame(cols, rows, text);
     // 选区覆盖第 4–6 行、第 0–20 列（含中文行，触发反色/选区路径）。
-    let sel = (4u16, 0u16, 6u16, 20u16);
+    let sel = (4u16, 0u16, 6u16, 20u16, false);
     cpu.set_selection(Some(sel));
     gpu.set_selection(Some(sel));
     // 滚动条几何（覆盖 t5 的轨道/拇指绘制路径）。

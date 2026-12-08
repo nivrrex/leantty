@@ -29,7 +29,7 @@ fn examples_load_without_warnings() {
             c.scrolling.alt_screen_scroll,
             "默认 true（备用屏滚轮→方向键）"
         );
-        assert!(c.selection.save_to_clipboard);
+        assert!(!c.selection.save_to_clipboard);
         assert!(c.colors.draw_bold_text_with_bright_colors);
         assert_eq!(c.font.fallback.len(), 1);
         // 模板字体是通用候选（Linux DejaVu/Noto，Windows Consolas/雅黑），不带机器相关设定。
@@ -160,6 +160,10 @@ fn action_and_mouse_parsing() {
         Action::from_str("PasteSelection"),
         Ok(Action::PasteSelection)
     );
+    assert_eq!(
+        Action::from_str("ExpandSelection"),
+        Ok(Action::ExpandSelection)
+    );
     assert_eq!(Action::from_str("None"), Ok(Action::None));
     assert_eq!(Action::from_str("Bogus"), Err(()));
     assert_eq!(Mouse::from_str("Middle"), Ok(Mouse::Middle));
@@ -185,6 +189,7 @@ fn defaults_are_sane() {
     assert!(c.font.fallback.is_empty());
     assert!(c.mouse.bindings.is_empty());
     assert!(c.keyboard.bindings.is_empty());
+    assert!(!c.selection.save_to_clipboard);
 }
 
 /// 配置路径选择优先级：与 leantty-zig 的 `configPath()` 逐条对齐。

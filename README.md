@@ -94,13 +94,16 @@ leantty -e sh -c 'echo done'                     # 程序退出后窗口随之�
 
 | 动作 | 默认绑定 |
 |---|---|
-| 复制选区 | `Ctrl+Shift+C`、`Ctrl+Insert`、鼠标中键 |
-| 粘贴 | `Ctrl+Shift+V`、`Shift+Insert`、鼠标右键 |
+| 复制选区 | 左键拖选后释放；`Ctrl+Shift+C`、`Ctrl+Insert` |
+| 粘贴 | `Ctrl+Shift+V`、`Shift+Insert`；Linux 中键粘贴 PRIMARY |
 | 回滚 / 前滚 | 鼠标滚轮 |
 | 回滚 / 前滚（键盘） | `Shift+PageUp` / `Shift+PageDown` |
 | 到历史顶部 / 底部 | `Shift+Home` / `Shift+End` |
 | 选词 / 选行 | 双击 / 三击 |
-| 扩展选区 | 拖拽（拖出窗口边缘会持续滚动） |
+| 扩展选区 | 右键扩展；拖拽（拖出窗口边缘会持续滚动） |
+| 矩形块选 | `Ctrl+左键拖拽` |
+| 连击选择 | 400ms 内双击选词、三击选行，第四次点击回到单击 |
+| PRIMARY / CLIPBOARD | 释放时写 PRIMARY，默认不写 CLIPBOARD；`Ctrl+Shift+C` 显式复制到 CLIPBOARD |
 | 中断当前命令 | `Ctrl+C` |
 
 绑定可在配置文件的 `[[keyboard.bindings]]` / `[[mouse.bindings]]` 中修改（模板里有示例）。

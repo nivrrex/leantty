@@ -461,8 +461,8 @@ if start_app "$D" "$L"; then
     assert_no_wake "case11-boot-perf-no-wake" "$L"
 fi
 
-# 用例 12：选区与剪贴板（任务 2.1/2.2）——拖选输出行→PRIMARY 写→右键 Paste
-# （默认绑定 Right=Paste）→粘贴文本作为命令执行→dump 断言回显。
+# 用例 12：选区与剪贴板（任务 2.1/2.2）——拖选输出行→PRIMARY 写→中键 PasteSelection
+# （Alacritty 对齐后右键为 ExpandSelection；中键粘贴 PRIMARY）→粘贴文本作为命令执行。
 D="$OUT/case12-selection.dump"
 L="$OUT/case12-selection.log"
 # 由窗口实际像素高度与行数推导"第 N 行中线 y 坐标"（阶段 0.2.8：字体度量随系统字体变化，
@@ -495,11 +495,10 @@ if start_app "$D" "$L"; then
     else
         echo "FAIL case12-primary-write (PRIMARY 无 PASTE_TARGET)"; FAIL=$((FAIL+1))
     fi
-    # 右键 Paste（默认绑定 Right=Paste）→粘贴文本作命令执行→命令行回显唯一串
-    # （源命令行为 "echo PASTE_TARGET"，粘贴回显行为 "PASTE_TARGET"，可区分）
+    # Alacritty 对齐后右键是 ExpandSelection；中键粘贴 PRIMARY。
     x11 xdotool mousemove --window "$WID" 400 "$(row_y "$WID" 1 24)"
     sleep 0.2
-    x11 xdotool click 3
+    x11 xdotool click 2
     sleep 1
     # 粘贴内容无换行→shell 命令行未提交；补 Return 提交后 ctrl+d 才是 EOF。
     x11 xdotool key --window "$WID" Return
@@ -800,11 +799,9 @@ if start_app "$D" "$L"; then
     sleep 0.4
     i=0; while [ $i -lt 2 ]; do x11 xdotool click 4; sleep 0.05; i=$((i+1)); done
     sleep 0.4
-    x11 xdotool mousemove --window "$WID" 400 300
-    sleep 0.2
-    x11 xdotool click 2
+    x11 xdotool key --window "$WID" ctrl+shift+c
     sleep 0.6
-    P_B=$(x11 xclip -o -selection primary 2>/dev/null)
+    P_B=$(x11 xclip -selection clipboard -o 2>/dev/null)
     if [ -n "$P_A" ] && [ "$P_A" = "$P_B" ] && printf '%s' "$P_A" | grep -q 'L0'; then
         echo "PASS case20-selection-anchor (滚动后重提取内容一致：$(printf '%s' "$P_A" | tr '\n' '|' | head -c 40))"
         PASS=$((PASS+1))
@@ -3363,6 +3360,61 @@ if start_app "$D" "$L"; then
     unset LEANTTY_CONFIG
     export LEANTTY_CONFIG="$OUT/e2e-default.toml"
     stop_app
+fi
+
+# case85（鼠标对齐）：400ms 连击、双击选词、Ctrl 矩形、右键扩展、释放复制分流。
+# 选择结果全部经 PRIMARY 读取，避免把 CLIPBOARD 默认值混进断言。
+if [ ! -x "$LEANTTY_REL" ]; then
+    echo "FAIL case85-mouse-alacritty (缺 release 二进制)"; FAIL=$((FAIL+1))
+else
+    CFG85="$OUT/case85.toml"; L85="$OUT/case85.log"
+    printf '[renderer]\nbackend = "cpu"\n[window]\ndimensions = { columns = 80, lines = 24 }\n[terminal.shell]\nprogram = "/bin/sh"\nargs = ["-c", "printf \x27alpha beta gamma\\nsecond line here\\nthird line\\n\x27; sleep 30"]\n' > "$CFG85"
+    printf 'CLIP-SENTINEL\n' | x11 xclip -selection clipboard -i >/dev/null 2>&1
+    LEANTTY_CONFIG="$CFG85" SHELL=/bin/dash "$LEANTTY_REL" >/dev/null 2>"$L85" &
+    LEANTTY_PID=$!
+    if ! wait_window; then
+        echo "FAIL case85-mouse-alacritty (窗口未出现)"; stop_app; FAIL=$((FAIL+1))
+    else
+        x11 xdotool windowactivate --sync "$WID" >/dev/null 2>&1 || true
+        x11 xdotool windowfocus "$WID" >/dev/null 2>&1 || true
+        sleep 1.2
+        GEO=$(x11 xdotool getwindowgeometry --shell "$WID")
+        GX=$(printf '%s' "$GEO" | grep '^X=' | cut -d= -f2); GY=$(printf '%s' "$GEO" | grep '^Y=' | cut -d= -f2)
+        GW=$(printf '%s' "$GEO" | grep '^WIDTH=' | cut -d= -f2); GH=$(printf '%s' "$GEO" | grep '^HEIGHT=' | cut -d= -f2)
+        CW=$((GW / 80)); CH=$((GH / 24))
+        # 输出行在提示符后：行 1=alpha beta gamma，行 2=second line here
+        X_BETA=$((GX + CW / 2))
+        Y_L1=$((GY + CH + CH / 2))
+        Y_L2=$((GY + 2 * CH + CH / 2))
+        # 双击选词：首次点击先用 >400ms 清掉连击链
+        x11 xdotool mousemove --window "$WID" $((CW / 2)) $((CH / 2)); x11 xdotool click 1; sleep 0.5
+        x11 xdotool click 1; sleep 0.12; x11 xdotool click 1; sleep 0.5
+        WORD=$(x11 xclip -selection primary -o 2>/dev/null | tr -d '\n')
+        # Ctrl 矩形拖选：第 1 行第 0 列到第 2 行第 3 列
+        x11 xdotool mousemove --window "$WID" $((CW / 2)) $((CH / 2))
+        x11 xdotool keydown ctrl; x11 xdotool mousedown 1
+        x11 xdotool mousemove --window "$WID" $((3 * CW + CW / 2)) $((CH + CH / 2))
+        x11 xdotool mouseup 1; x11 xdotool keyup ctrl; sleep 0.5
+        RECT=$(x11 xclip -selection primary -o 2>/dev/null)
+        # 右键扩展：左键拖出选区，再右键点第 3 行
+        x11 xdotool mousemove --window "$WID" $((CW / 2)) $((CH / 2)); x11 xdotool mousedown 1
+        x11 xdotool mousemove --window "$WID" $((3 * CW)) $((CH / 2)); x11 xdotool mouseup 1; sleep 0.4
+        x11 xdotool mousemove --window "$WID" $((5 * CW)) $((2 * CH + CH / 2)); x11 xdotool click 3; sleep 0.5
+        EXPAND=$(x11 xclip -selection primary -o 2>/dev/null | tr -d '\n')
+        CLIP=$(x11 xclip -selection clipboard -o 2>/dev/null | tr -d '\n')
+        echo "  [c85] double-click=[$WORD] rect=[$RECT] expand_len=${#EXPAND} clipboard=[$CLIP]"
+        OK85=0
+        [ "$WORD" = "alpha" ] && OK85=$((OK85+1))
+        [ "$RECT" = "$(printf 'alph\nseco')" ] && OK85=$((OK85+1))
+        printf '%s' "$EXPAND" | grep -q 'second' && OK85=$((OK85+1))
+        [ "$CLIP" = "CLIP-SENTINEL" ] && OK85=$((OK85+1))
+        if [ "$OK85" -eq 4 ]; then
+            echo "PASS case85-mouse-alacritty (2/2)"; PASS=$((PASS+1))
+        else
+            echo "FAIL case85-mouse-alacritty ($OK85/4)"; FAIL=$((FAIL+1))
+        fi
+        stop_app
+    fi
 fi
 
 # GPU 后端轮（阶段 4B t5）：backend=gpu/auto 的窗口冒烟、GPU vs CPU 截图阈值对拍、

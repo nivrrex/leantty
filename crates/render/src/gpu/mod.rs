@@ -75,7 +75,7 @@ pub struct GpuRenderer {
     scale: f64,
     options: RenderOptions,
     palette: Palette,
-    selection: Option<(u16, u16, u16, u16)>,
+    selection: Option<(u16, u16, u16, u16, bool)>,
     scrollbar: Option<(u32, u32)>,
     /// 最近一帧的 acquire / present 耗时（微秒），供 app 的 perf 统计使用。
     last_acquire_us: u128,
@@ -230,7 +230,7 @@ impl GpuRenderer {
         self.options = options;
     }
 
-    pub fn set_selection(&mut self, region: Option<(u16, u16, u16, u16)>) {
+    pub fn set_selection(&mut self, region: Option<(u16, u16, u16, u16, bool)>) {
         self.selection = region;
     }
 
