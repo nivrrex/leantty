@@ -30,7 +30,7 @@ bold_italic = { family = "Microsoft YaHei Mono", style = "Bold Italic" }
 fallback = [ { family = "Microsoft YaHei", style = "Regular" } ]
 
 [selection]
-save_to_clipboard = true
+save_to_clipboard = false
 semantic_escape_chars = ",│`|:\"' ()[]{}<>"
 
 # ==============================================================================
@@ -73,11 +73,11 @@ white   = "#212121"
 # ==============================================================================
 [[mouse.bindings]]
 mouse = "Middle"
-action = "Copy"
+action = "Paste"
 
 [[mouse.bindings]]
 mouse = "Right"
-action = "Paste"
+action = "ExpandSelection"
 
 # ==============================================================================
 # 键盘
