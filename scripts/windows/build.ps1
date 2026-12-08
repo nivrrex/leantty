@@ -39,7 +39,7 @@ Set-Location $repo
 $repoRoot = (Get-Item $PSCommandPath).Directory.Parent.Parent.FullName
 $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
 $rustupHome = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $HOME '.rustup' }
-$env:RUSTFLAGS = ("-C link-arg=-Wl,--no-gc-sections " +
+$env:RUSTFLAGS = ("-C link-arg=-Wl,--no-gc-sections -C link-arg=-static " +
     "--remap-path-prefix={0}=/leantty " -f $repoRoot) +
     ("--remap-path-prefix={0}=/cargo-home " -f $cargoHome) +
     ("--remap-path-prefix={0}=/rustup-home" -f $rustupHome)
