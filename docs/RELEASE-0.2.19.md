@@ -19,10 +19,14 @@
 - debug/release clippy：0 告警；release 构建：0 告警。
 - `scripts/gates.sh`：10/10 通过；E2E 138 passed / 0 failed，GPU 轮 10 passed / 0 failed。
 - Windows GNU 目标 `cargo check --workspace --tests` 与 clippy：通过。
+- Windows 发布 exe 在 Wine 11 下执行 `--version`：通过，版本为 0.2.19。
 
 ## 资产
 
-本文件随发布构建后更新具体大小与哈希。
+| 文件 | 大小 | sha256 |
+|---|---|---|
+| `leantty_0.2.19_amd64.deb` | 3,544,544 B | `f1ed5336d75a802b0cb2b0e34a9c27dd295e74e1914278435f9e2eb51e76050a` |
+| `leantty-0.2.19-windows-x86_64.zip` | 5,565,800 B | `931a4a5db42b32a8724f0227067041ff26c8bbebb7ea3470acbd7c7ee3157dbe` |
 
 ## 未验证
 
