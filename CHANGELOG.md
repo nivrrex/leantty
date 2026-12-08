@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.19
+
+### Fixed
+- Mouse selection now follows Alacritty more closely on Linux and Windows: 400 ms multi-click,
+  double-click word, triple-click line, Ctrl+drag rectangular selection, right-click expand,
+  middle-click PRIMARY paste on Linux, release-to-copy, and Shift bypassing mouse reporting.
+- `selection.save_to_clipboard` now defaults to false. Mouse release writes PRIMARY on Linux and
+  leaves CLIPBOARD untouched; explicit copy still writes CLIPBOARD.
+
 ## 0.2.18
 
 ### Fixed
