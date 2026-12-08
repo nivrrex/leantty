@@ -529,9 +529,7 @@ if start_app "$D" "$L"; then
     # CLIPBOARD 设含换行内容（xclip -i 读 stdin；printf 八进制换行防 shell 语义）
     printf 'BB1\nBB2' | x11 xclip -i -selection clipboard
     sleep 0.3
-    x11 xdotool mousemove --window "$WID" 400 30
-    sleep 0.2
-    x11 xdotool click 3
+    x11 xdotool key --window "$WID" ctrl+shift+v
     sleep 1
     if grep -qF '^[[200~BB1' "$D" 2>/dev/null && grep -qF 'BB2^[[201~' "$D" 2>/dev/null; then
         echo "PASS case13-bracketed-wrap"; PASS=$((PASS+1))
@@ -1021,9 +1019,7 @@ if start_app "$D" "$L"; then
     sleep 1
     x11 xclip -i -selection clipboard < "$SRC"
     sleep 0.3
-    x11 xdotool mousemove --window "$WID" 400 300
-    sleep 0.2
-    x11 xdotool click 3
+    x11 xdotool key --window "$WID" ctrl+shift+v
     # 之后不产生任何事件，等排空
     sleep 5
     SZ=$(stat -c%s "$DST" 2>/dev/null || echo 0)
@@ -1054,9 +1050,7 @@ if start_app "$D" "$L"; then
     sleep 1
     x11 xclip -i -selection clipboard < "$SRC10"
     sleep 0.3
-    x11 xdotool mousemove --window "$WID" 400 300
-    sleep 0.2
-    x11 xdotool click 3
+    x11 xdotool key --window "$WID" ctrl+shift+v
     # 粘贴排空进行中键入 marker（raw 模式下直接进入 cat 的记录）
     sleep 0.2
     x11 xdotool type --window "$WID" "KEYMARK"
@@ -1574,9 +1568,7 @@ if wait_window; then
     GY=$(echo "$GEO35" | grep '^Y=' | cut -d= -f2)
     GW=$(echo "$GEO35" | grep '^WIDTH=' | cut -d= -f2)
     GH=$(echo "$GEO35" | grep '^HEIGHT=' | cut -d= -f2)
-    x11 xdotool mousemove $(( ${GX:-0} + ${GW:-200} / 2 )) $(( ${GY:-0} + ${GH:-200} / 2 ))
-    sleep 0.2
-    x11 xdotool click 3
+    x11 xdotool key --window "$WID" ctrl+shift+v
     sleep 1.2
     x11 import -window "$WID" "$S35" 2>/dev/null
     kill -TERM "${CLIP_PID:-}" 2>/dev/null
@@ -1917,9 +1909,7 @@ if wait_window; then
     GY=$(echo "$GEO41" | grep '^Y=' | cut -d= -f2)
     GW=$(echo "$GEO41" | grep '^WIDTH=' | cut -d= -f2)
     GH=$(echo "$GEO41" | grep '^HEIGHT=' | cut -d= -f2)
-    x11 xdotool mousemove $(( ${GX:-0} + ${GW:-400} / 2 )) $(( ${GY:-0} + ${GH:-300} / 2 ))
-    sleep 0.2
-    x11 xdotool click 3
+    x11 xdotool key --window "$WID" ctrl+shift+v
     sleep 0.6
     x11 xdotool key --window "$WID" ctrl+c
     kill -TERM "${CLIP_PID:-}" 2>/dev/null
@@ -2043,7 +2033,7 @@ for c43 in cpu gpu; do
             if [ $((n % 2)) -eq 0 ]; then CHAIN="$CHAIN mousemove_relative 1 0"; else CHAIN="$CHAIN mousemove_relative -- -1 0"; fi
             CHAIN="$CHAIN sleep 0.04"; n=$((n+1))
         done
-        CHAIN="$CHAIN click --delay 0 3"
+        CHAIN="$CHAIN key ctrl+shift+v"
         n=0
         while [ $n -lt 245 ]; do
             if [ $((n % 2)) -eq 0 ]; then CHAIN="$CHAIN mousemove_relative 1 0"; else CHAIN="$CHAIN mousemove_relative -- -1 0"; fi
@@ -2163,7 +2153,7 @@ for c44 in cpu gpu; do
     n=0; while [ $n -lt 10 ]; do x11 xdotool click 4; n=$((n+1)); done
     sleep 1.0
     RB2=$(thumb_ratio "$(x11 import -window "$WID" "$OUT/case44-$c44-B2.png" 2>/dev/null; echo "$OUT/case44-$c44-B2.png")")
-    x11 xdotool click --delay 0 3
+    x11 xdotool key --window "$WID" ctrl+shift+v
     sleep 0.6
     x11 xdotool key --window "$WID" Return
     sleep 1.5
@@ -2233,7 +2223,7 @@ else
             CLIP_PID=$!
             sleep 0.3
             x11 xdotool mousemove $(( ${GX5:-0} + 120 )) $(( ${GY5:-0} + 120 ))
-            x11 xdotool click --delay 0 3
+            x11 xdotool key --window "$WID" ctrl+shift+v
             sleep 2.7
             kill -TERM "${CLIP_PID:-}" 2>/dev/null; CLIP_PID=""
             n=$((n+1))
@@ -2299,7 +2289,7 @@ else
             CLIP_PID=$!
             sleep 0.25
             x11 xdotool mousemove $(( ${GX6:-0} + 120 )) $(( ${GY6:-0} + 120 ))
-            x11 xdotool click --delay 0 3
+            x11 xdotool key --window "$WID" ctrl+shift+v
             sleep 0.15
             kill -TERM "$CLIP_PID" 2>/dev/null; CLIP_PID=""
             n=$((n+1))
@@ -2395,7 +2385,7 @@ else
             # 大剪贴板需要时间读完文件并取得选择所有权；0.35s 对 1.2MB 不够（实测粘贴为空）
             sleep 0.8
             x11 xdotool mousemove $CX7 $CY7
-            x11 xdotool click --delay 0 3
+            x11 xdotool key --window "$WID" ctrl+shift+v
             sleep 0.9
             kill -TERM "${CLIP_PID:-}" 2>/dev/null; CLIP_PID=""
             AFTER7=$(thumb_ratio "$(x11 import -window "$WID" "$OUT/c47-$c47-$TAG7-after.png" 2>/dev/null; echo "$OUT/c47-$c47-$TAG7-after.png")")
@@ -2416,7 +2406,7 @@ else
         CLIP_PID=$!
         sleep 1.2
         x11 xdotool mousemove $CX7 $CY7
-        x11 xdotool click --delay 0 3
+        x11 xdotool key --window "$WID" ctrl+shift+v
         sleep 1.0
         kill -TERM "${CLIP_PID:-}" 2>/dev/null; CLIP_PID=""
         RA2_47=$(thumb_ratio "$(x11 import -window "$WID" "$OUT/c47-$c47-rej-after.png" 2>/dev/null; echo "$OUT/c47-$c47-rej-after.png")")
@@ -3279,12 +3269,10 @@ if start_app "$D" "$L"; then
         echo "FAIL case83-word-select-wide (sel=[$SEL]，期望 中文测试)"
         FAIL=$((FAIL+1))
     fi
-    # 右键粘贴：插入的字符必须与复制的完全一致（多一个字符就是 0.2.13 的 off-by-one）
+    # 粘贴：插入的字符必须与复制的完全一致（多一个字符就是 0.2.13 的 off-by-one）
     x11 xdotool key --window "$WID" Return
     sleep 0.5
-    x11 xdotool mousemove --window "$WID" $((40 * CW)) $((4 * CH))
-    sleep 0.3
-    x11 xdotool click 3
+    x11 xdotool key --window "$WID" ctrl+shift+v
     sleep 1
     # 粘贴结果落在提示符行：必须存在"提示符 + 选中文本"结尾的行，且**没有**多一个字符的行。
     # 直接 grep 全文，避免 dump 里其它行（上一命令的输出）干扰。
