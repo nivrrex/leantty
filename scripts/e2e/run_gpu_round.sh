@@ -152,7 +152,7 @@ if start_gpu_app "$CFG35" "$L" ""; then
     GW=$(echo "$GEO" | grep '^WIDTH=' | cut -d= -f2); GH=$(echo "$GEO" | grep '^HEIGHT=' | cut -d= -f2)
     x11 xdotool mousemove $(( ${GX:-0} + ${GW:-200} / 2 )) $(( ${GY:-0} + ${GH:-200} / 2 ))
     sleep 0.2
-    x11 xdotool click 3
+    x11 xdotool key --window "$WID" ctrl+shift+v
     sleep 1.2
     x11 import -window "$WID" "$S" 2>/dev/null
     kill -TERM "${CLIP_PID:-}" 2>/dev/null
@@ -281,7 +281,7 @@ if start_gpu_app "$CFG41G" "$L" ""; then
     GW=$(echo "$GEO" | grep '^WIDTH=' | cut -d= -f2); GH=$(echo "$GEO" | grep '^HEIGHT=' | cut -d= -f2)
     x11 xdotool mousemove $(( ${GX:-0} + ${GW:-400} / 2 )) $(( ${GY:-0} + ${GH:-300} / 2 ))
     sleep 0.2
-    x11 xdotool click 3
+    x11 xdotool key --window "$WID" ctrl+shift+v
     sleep 0.6
     x11 xdotool key --window "$WID" ctrl+c
     kill -TERM "${CLIP_PID:-}" 2>/dev/null
