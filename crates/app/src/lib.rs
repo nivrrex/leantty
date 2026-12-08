@@ -3854,8 +3854,8 @@ impl AppHandler {
         let Some(clip) = self.clipboard.as_mut() else {
             return;
         };
-        // 鼠标释放：Linux 写 PRIMARY。显式复制（Ctrl+Shift+C）只写 CLIPBOARD，
-        // 与 Alacritty 的 Copy 语义一致；Windows 无 PRIMARY，释放时回落 CLIPBOARD。
+        // 鼠标释放：Linux 写 PRIMARY；Windows 释放不写任何 selection（默认不污染 CLIPBOARD）。
+        // 显式复制（Ctrl+Shift+C）或 save_to_clipboard=true 时才写 CLIPBOARD。
         if !explicit
             && cfg!(unix)
             && let Err(e) = clip.set(ClipboardKind::Primary, &text)
@@ -3866,7 +3866,7 @@ impl AppHandler {
             .config
             .as_ref()
             .is_some_and(|c| c.config.selection.save_to_clipboard);
-        if (explicit || save || cfg!(windows))
+        if (explicit || save)
             && let Err(e) = clip.set(ClipboardKind::Clipboard, &text)
         {
             eprintln!("copy clipboard: {}", e);
