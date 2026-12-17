@@ -737,7 +737,8 @@ if start_app "$D" "$L"; then
         x11 xdotool mousemove --window "$WID" 10 20
         sleep 0.2
         x11 xdotool mousedown 1
-        x11 xdotool mousemove --window "$WID" $((GW-5)) 200
+        # 滚动条已预留 12px，拖选终点必须落在文本区内。
+        x11 xdotool mousemove --window "$WID" $((GW-20)) 200
         sleep 0.2
         x11 xdotool mouseup 1
         sleep 0.5
