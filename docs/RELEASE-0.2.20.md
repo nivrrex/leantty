@@ -21,10 +21,14 @@
 - debug/release clippy：0 告警；release 构建：0 告警。
 - `scripts/gates.sh`：10/10 通过；E2E 138 passed / 0 failed，GPU 轮 10 passed / 0 failed。
 - Windows GNU 目标 `cargo check --workspace --tests` 与 clippy：通过。
+- Windows 发布 exe 导入表无 `libssp-0.dll`，Wine 下执行 `--version` 为 0.2.20。
 
 ## 资产
 
-本文件随发布构建后更新具体大小与哈希。
+| 文件 | 大小 | sha256 |
+|---|---|---|
+| `leantty_0.2.20_amd64.deb` | 3,544,784 B | `f687863e2888447e447a5078935875f14619bb56ba0d9b8c3082dd421ee7e6d8` |
+| `leantty-0.2.20-windows-x86_64.zip` | 5,566,777 B | `fd562295587b78931f3bd2587164a93b5bde94daae5c4da463e7505cd51152be` |
 
 ## 未验证
 
