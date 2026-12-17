@@ -42,6 +42,7 @@ fn cell(ch: char) -> Cell {
         overline: false,
         underline: Underline::None,
         wide: CellWide::Narrow,
+        hyperlink: false,
     }
 }
 

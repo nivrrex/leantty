@@ -43,6 +43,7 @@ fn blank_frame(cols: u16, rows: u16) -> FrameSnapshot {
         overline: false,
         underline: vt::Underline::None,
         wide: vt::CellWide::Narrow,
+        hyperlink: false,
     };
     FrameSnapshot {
         cols,

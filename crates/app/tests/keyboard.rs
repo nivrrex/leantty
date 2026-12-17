@@ -157,12 +157,12 @@ fn resize_target_rejects_zero_and_sub_cell_sizes() {
     assert_eq!(app::resize_target(1, 1, cw, ch, 0, 0), None);
     assert_eq!(app::resize_target(7, 480, cw, ch, 0, 0), None);
     assert_eq!(app::resize_target(800, 15, cw, ch, 0, 0), None);
-    // 恰好一格：可用（真实最小网格）
-    assert_eq!(app::resize_target(8, 16, cw, ch, 0, 0), Some((1, 1)));
-    // 正常尺寸
-    assert_eq!(app::resize_target(800, 480, cw, ch, 0, 0), Some((100, 30)));
-    // padding 参与反算：padding 吃掉可用宽度后同样可能落到 None
-    assert_eq!(app::resize_target(800, 480, cw, ch, 4, 4), Some((99, 29)));
+    // 恰好容纳一格文本（另加 12px 滚动条预留）：可用
+    assert_eq!(app::resize_target(20, 16, cw, ch, 0, 0), Some((1, 1)));
+    // 正常尺寸：800-12=788px 文本区 -> 98 列
+    assert_eq!(app::resize_target(800, 480, cw, ch, 0, 0), Some((98, 30)));
+    // padding 与滚动条都参与可用宽度
+    assert_eq!(app::resize_target(800, 480, cw, ch, 4, 4), Some((97, 29)));
     assert_eq!(app::resize_target(20, 40, cw, ch, 8, 8), None);
     // 超大尺寸钳到 u16::MAX 而不是溢出
     assert_eq!(

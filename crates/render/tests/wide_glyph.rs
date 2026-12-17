@@ -154,6 +154,7 @@ fn manual_wide_cell_spans_two_cells() {
         overline: false,
         underline: vt::Underline::None,
         wide,
+        hyperlink: false,
     };
     let mut cells = vec![
         blank("回", vt::CellWide::Wide),

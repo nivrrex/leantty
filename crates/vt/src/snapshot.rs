@@ -62,6 +62,8 @@ pub struct Cell {
     pub overline: bool,
     pub underline: Underline,
     pub wide: CellWide,
+    /// 当前格属于 OSC 8 超链接（用于默认下划线提示与点击查询）。
+    pub hyperlink: bool,
 }
 
 /// 光标状态。

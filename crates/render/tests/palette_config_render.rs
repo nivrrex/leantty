@@ -108,6 +108,7 @@ fn one_cell(inverse: bool, fg: Option<Rgb>, bg: Option<Rgb>) -> FrameSnapshot {
             overline: false,
             underline: Underline::None,
             wide: CellWide::Narrow,
+            hyperlink: false,
         }]],
         cursor: Cursor {
             x: 0,

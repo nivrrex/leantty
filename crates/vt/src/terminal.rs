@@ -109,6 +109,35 @@ impl VtTerminal {
         self.snapshot_impl(false)
     }
 
+    /// 返回视口内 `(col, row)` 单元格的 OSC 8 URI；无链接返回 `None`。
+    ///
+    /// 最多读取 4096 字节，与点击协议的长度上限一致。
+    pub fn hyperlink_uri_at(&self, col: u16, row: u16) -> Result<Option<String>, Error> {
+        let coord = libghostty_vt::terminal::PointCoordinate {
+            x: col,
+            y: u32::from(row),
+        };
+        let grid = self
+            .inner
+            .grid_ref(libghostty_vt::terminal::Point::Viewport(coord))?;
+        let mut buf = vec![0u8; 4096];
+        match grid.hyperlink_uri(&mut buf) {
+            Ok(0) => Ok(None),
+            Ok(n) => Ok(Some(String::from_utf8_lossy(&buf[..n]).into_owned())),
+            Err(libghostty_vt::Error::OutOfSpace { required }) if required <= 4096 => {
+                buf.resize(required, 0);
+                let n = grid.hyperlink_uri(&mut buf)?;
+                if n == 0 {
+                    Ok(None)
+                } else {
+                    Ok(Some(String::from_utf8_lossy(&buf[..n]).into_owned()))
+                }
+            }
+            Err(libghostty_vt::Error::OutOfSpace { .. }) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
     /// 增量快照（阶段 3A 任务 3）：额外收集 libghostty 的脏行信息并在返回后
     /// 清除脏标记（供 app 渲染路径使用；每帧只应调用一次）。
     ///
@@ -138,12 +167,14 @@ impl VtTerminal {
                 let fg = cell.fg_color()?.map(vt_rgb_to_rgb);
                 let bg = cell.bg_color()?.map(vt_rgb_to_rgb);
                 let style = cell.style()?;
-                let wide = match cell.raw_cell()?.wide()? {
+                let raw = cell.raw_cell()?;
+                let wide = match raw.wide()? {
                     VtCellWide::Narrow => CellWide::Narrow,
                     VtCellWide::Wide => CellWide::Wide,
                     VtCellWide::SpacerTail => CellWide::SpacerTail,
                     VtCellWide::SpacerHead => CellWide::SpacerHead,
                 };
+                let hyperlink = raw.has_hyperlink()?;
                 line.push(Cell {
                     chars,
                     fg,
@@ -158,6 +189,7 @@ impl VtTerminal {
                     overline: style.overline,
                     underline: map_underline(style.underline),
                     wide,
+                    hyperlink,
                 });
             }
             cells.push(line);

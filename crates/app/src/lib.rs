@@ -470,6 +470,7 @@ pub mod cli;
 mod clipboard;
 mod follow;
 mod framepace;
+mod hyperlink;
 mod ime;
 mod paste;
 mod scrollbar;
@@ -1446,7 +1447,9 @@ impl ApplicationHandler for AppHandler {
             }
         }
         attrs.inner_size = Some(winit::dpi::Size::Logical(winit::dpi::LogicalSize::new(
-            f64::from(config.cols) * f64::from(init_cw) + 2.0 * f64::from(config.pad_x),
+            f64::from(config.cols) * f64::from(init_cw)
+                + 2.0 * f64::from(config.pad_x)
+                + f64::from(render::SCROLLBAR_WIDTH),
             f64::from(config.rows) * f64::from(init_ch) + 2.0 * f64::from(config.pad_y),
         )));
         if let Some(t0) = crate::start_time() {
@@ -1717,7 +1720,9 @@ impl ApplicationHandler for AppHandler {
             let (cw, ch) = renderer.cell_metrics(scale);
             if window
                 .request_inner_size(winit::dpi::LogicalSize::new(
-                    f64::from(config.cols) * f64::from(cw) / scale + 2.0 * f64::from(config.pad_x),
+                    f64::from(config.cols) * f64::from(cw) / scale
+                        + 2.0 * f64::from(config.pad_x)
+                        + f64::from(render::SCROLLBAR_WIDTH) / scale,
                     f64::from(config.rows) * f64::from(ch) / scale + 2.0 * f64::from(config.pad_y),
                 ))
                 .is_none()
@@ -1892,7 +1897,8 @@ impl ApplicationHandler for AppHandler {
                 self.scale_factor = scale_factor;
                 if let Err(e) = inner_size_writer.request_inner_size(winit::dpi::PhysicalSize::new(
                     u32::from(app_cfg.cols) * cw
-                        + 2 * u32::from(app_cfg.pad_x) * scale_factor as u32,
+                        + 2 * u32::from(app_cfg.pad_x) * scale_factor as u32
+                        + render::SCROLLBAR_WIDTH,
                     u32::from(app_cfg.rows) * ch
                         + 2 * u32::from(app_cfg.pad_y) * scale_factor as u32,
                 )) {
@@ -3253,6 +3259,17 @@ impl AppHandler {
             }
             return;
         }
+        // Ctrl+左键：OSC 8 超链接优先；无链接或协议不在白名单时继续走矩形块选。
+        if button == MouseButton::Left && self.mods_state.control_key() {
+            let pos = self.last_mouse_pos.and_then(|p| self.pixel_to_cell(p));
+            if let (Some(pos), Some(vt)) = (pos, self.vt.as_ref())
+                && let Ok(Some(uri)) = vt.hyperlink_uri_at(pos.col, pos.row)
+                && hyperlink::allowed(&uri)
+            {
+                hyperlink::open(&uri);
+                return;
+            }
+        }
         match button {
             MouseButton::Left => {
                 // 滚动条条带命中（右缘 4px）→ 拖拽模式，优先于选区。
@@ -4204,7 +4221,9 @@ pub fn resize_target(
 ) -> Option<(u16, u16)> {
     let cw = cell_w.max(1);
     let ch = cell_h.max(1);
-    let w = physical_width.saturating_sub(2 * pad_x);
+    let w = physical_width
+        .saturating_sub(2 * pad_x)
+        .saturating_sub(render::SCROLLBAR_WIDTH);
     let h = physical_height.saturating_sub(2 * pad_y);
     let cols = w / cw;
     let rows = h / ch;

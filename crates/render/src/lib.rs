@@ -1293,7 +1293,12 @@ pub fn style_line_rects(cell: &Cell, w: u32, h: u32) -> Vec<(u32, u32, u32, u32)
     let thick = (h / 16).max(1);
     let base = h.saturating_sub(thick + (h / 12).max(1));
     let mut out = Vec::new();
-    for (top, on, period) in underline_segments(cell.underline, base as i32, thick) {
+    let underline = if cell.hyperlink && matches!(cell.underline, vt::Underline::None) {
+        vt::Underline::Single
+    } else {
+        cell.underline
+    };
+    for (top, on, period) in underline_segments(underline, base as i32, thick) {
         push_line(&mut out, top, on, period, w, h, thick);
     }
     if cell.strikethrough {
@@ -1599,5 +1604,27 @@ mod blit_tests {
         );
         let invaded = fb[4 * 8..].iter().filter(|&&p| p != BG).count();
         assert_eq!(invaded, 0, "下邻格应全为背景色");
+    }
+
+    #[test]
+    fn hyperlink_cell_gets_default_underline() {
+        use super::style_line_rects;
+        use vt::{Cell, CellWide};
+
+        let cell = Cell {
+            chars: "x".to_string(),
+            hyperlink: true,
+            wide: CellWide::Narrow,
+            ..Default::default()
+        };
+        assert!(
+            !style_line_rects(&cell, 8, 16).is_empty(),
+            "hyperlinked cell should get an underline hint"
+        );
+        let plain = Cell {
+            hyperlink: false,
+            ..cell
+        };
+        assert!(style_line_rects(&plain, 8, 16).is_empty());
     }
 }
