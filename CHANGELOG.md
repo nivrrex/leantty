@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.20
+
+### Added
+- OSC 8 hyperlinks: linked cells get a default underline hint, and Ctrl+Left click opens allowed
+  URIs (`http`, `https`, `mailto`, `file`) with the platform opener; unsafe schemes are rejected.
+
+### Fixed
+- The scrollbar now reserves 12 px in window sizing and resize column calculations, so it no longer
+  covers the rightmost terminal text.
+
 ## 0.2.19
 
 ### Fixed
