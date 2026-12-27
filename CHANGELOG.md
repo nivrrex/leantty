@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.21
+
+### Fixed
+- Renderer grid width now always reserves the 12 px scrollbar slot (CPU and GPU paths,
+  including IME preedit clipping). Narrow windows and larger padding no longer re-expand cells
+  over the scrollbar track after the 0.2.20 window-size reservation.
+
 ## 0.2.20
 
 ### Added
