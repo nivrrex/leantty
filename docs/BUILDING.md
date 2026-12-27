@@ -39,9 +39,11 @@ time.
 5. Optional checks:
 
    ```sh
-   cargo test --workspace
-   cargo clippy --workspace --all-targets -- -D warnings
    cargo fmt --all --check
+   cargo clippy --workspace --all-targets --all-features -- -D warnings
+   cargo nextest run --workspace
+   cargo test --workspace --doc
+   cargo doc --workspace --no-deps
    ```
 
 ## Release artifacts

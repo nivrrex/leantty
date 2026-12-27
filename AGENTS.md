@@ -34,6 +34,30 @@
 ## 打 tag 的唯一方式
 
 - 一律使用 `sh scripts/tag_checked.sh <tag 名>`；它要求工作区干净、`<git-dir>/gates_ok` 的 hash 等于当前 HEAD、tag 名未存在且符合 `^phase[0-9]+[a-z]*-[A-Za-z0-9._-]+$`，且脚本内不含 `-f/--force`。
-- `gates_ok` 只由 `sh scripts/gates.sh` 在"cargo test / clippy debug+release / release 零告警 / e2e run_all / Windows 依赖树与目标检查"全过且工作区干净时写入；任一失败即删除。
+- `gates_ok` 只由 `sh scripts/gates.sh` 在"nextest + doctest / cargo doc / clippy debug+release（--all-features）/ release 零告警 / e2e run_all / Windows 依赖树与目标检查与 clippy / wgpu 防护 / rustfmt"全过且工作区干净时写入；任一失败即删除。
 - 禁止手写 `git tag`、禁止移动既有 tag；写错就新建带后缀的 tag 并在报告中说明。
+
+## Rust 实施约定（对齐 rust-pragmatic）
+
+权威顺序：用户当次明确要求 > 全局/项目 AGENTS > `/root/.pi/agent/skills/rust-pragmatic/SKILL.md` > 上游指南。修改 Rust 前按最新技能执行；技能更新后以技能文件为准。
+
+### 测试与交付检查
+
+- 默认一律 `cargo nextest run`，参数用 `--workspace` / `-p <crate>` / `--no-capture`；不使用 `--all` 或 `-- --nocapture`。除 doctest 外，不在脚本、文档、CI 写 `cargo test`。
+- doctest 只能 `cargo test --workspace --doc`，并与 nextest 分开汇报：`nextest`: PASS/FAIL/未运行（原因）；`doctest`: PASS/FAIL/未运行（原因）。
+- 修改 `///`/`//!` 示例、公开 API 签名/可见性/导出、用户要求完整验证，或代码提交前，必须主动跑 doctest；纯 Markdown/CHANGELOG/版本号/RELEASE 文档属 L0，不触发全量门禁或 doctest。
+- 交付检查：`cargo fmt --all --check`；`cargo clippy --workspace --all-targets --all-features -- -D warnings`；受影响 crate 的 nextest；公开 API/文档改动补 `cargo doc --workspace --no-deps`。修 lint，不压 lint；确需压制用带 `reason` 的 `#[expect]`，源码不用 `#![deny(warnings)]`，新增集中 lint 配置放 `[workspace.lints]`。
+- 按全局 AGENTS 的 L0–L3 选最小充分测试等级；版本号/CHANGELOG/RELEASE 文档不重跑全量门禁。完整门禁只由 `sh scripts/gates.sh` 执行，已包含 nextest/doctest/doc/clippy/release/E2E/Windows/fmt。
+- `tag_checked.sh` 仍要求 `gates_ok` hash 匹配当前 HEAD。仅 L0 提交通常不创建 phase tag；确需 phase tag 时必须对当前 HEAD 跑完整门禁。
+
+### 项目专属约定
+
+- 工作区是应用 + 内部库（`publish = false`，edition 2024，MSRV 1.96，提交 `Cargo.lock`）；优先具体类型，不为假设复用加泛型、trait 或 builder；公共错误用 `thiserror` 小 enum。
+- `leantty-pty` 包装 `portable-pty` 的 `anyhow::Error` 保留为边界例外；新增公共错误不把 `anyhow` 暴露到 API。
+- `wgpu = "=30.0.2"` 是刻意精确锁定（Windows/Linux GPU 对拍与门禁要求），不是可随意放宽的重复版本；改版本需同步门禁并重跑相关验证。
+- `vendor/libghostty-rs` 是排除在 workspace 外的上游代码，除达到 P1 并按上游缺陷流程外不改其源码；其 `libghostty-vt-sys` 的 `doctest = false` 属上游例外，项目 crate 禁止设置 `doctest = false`。
+- 本机 profile、mold、alias 由 `~/.cargo/config.toml` 提供；根 `Cargo.toml` 仅保留 `[profile.release] strip = "symbols"` 固定发布资产剥离行为，其余不重复配置。临时实验不覆盖全局 `RUSTFLAGS`。
+- 部署：Linux deb 保持动态链接（GPU/Vulkan/X11/glibc 动态加载）；Windows GNU 发布必须保持 `-Wl,--no-gc-sections` 与 `-static`（`.cargo/config.toml` 与 Windows 构建脚本），发布 exe 不得依赖 `libssp-0.dll`。不写 systemd。
+- `unsafe`/FFI 每处写 `// SAFETY:`，`unsafe fn` 写 `# Safety`；外部输入和系统调用失败返回错误，不在库内 panic。
+- 测试按 nextest 每进程独立假设：不依赖测试顺序、共享固定临时路径或进程内全局状态；Windows ConPTY 例外沿用 `.config/nextest.toml` 的 `threads-required = "num-cpus"`，不要改为全局串行。
 

@@ -1,7 +1,7 @@
 //! CPU 渲染帧耗时基准（阶段 2D 任务 4，`#[ignore]`，手动运行）。
 //!
 //! 运行：
-//! `cargo test --release -p render --test bench_frame -- --ignored --nocapture`
+//! `cargo nextest run --release -p leantty-render --test bench_frame --run-ignored ignored-only --no-capture`
 //!
 //! 说明：
 //! - 只用 render crate 内的 CpuRenderer，不修改 app、不加运行时开关；

@@ -64,10 +64,9 @@ export PS1='# '
 # GPU 对拍门禁（阶段 4B t3）：CpuRenderer vs GpuRenderer 离屏逐像素对比。
 # 无真实 Vulkan 适配器时用例显式打印 SKIP —— 这里统计并显示，禁止静默通过。
 GPU_LOG="$OUT/gpu-parity.log"
-if cargo test -p leantty-render --test gpu_parity --release -- --nocapture >"$GPU_LOG" 2>&1; then
+if cargo nextest run -p leantty-render --test gpu_parity --release --no-capture >"$GPU_LOG" 2>&1; then
     GPU_SKIP=$(grep -c "SKIP:" "$GPU_LOG" || true)
-    GPU_CASES=$(grep -cE "^test result:" "$GPU_LOG" || true)
-    GPU_PASSED=$(grep -oE "test result: ok\. [0-9]+ passed" "$GPU_LOG" | grep -oE "[0-9]+" | head -1)
+    GPU_PASSED=$(grep -oE "[0-9]+ passed" "$GPU_LOG" | tail -1 | grep -oE "[0-9]+" || true)
     GPU_SKIP=${GPU_SKIP:-0}
     echo "PASS gpu-parity (passed=${GPU_PASSED:-0} skip=$GPU_SKIP)"
     PASS=$((PASS+1))
