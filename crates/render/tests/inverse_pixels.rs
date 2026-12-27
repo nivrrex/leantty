@@ -7,7 +7,9 @@
 //! inverse 交换后的 `bgc`，导致反色格渲染成"黑底黑字"（默认调色板下完全不可见）。
 //! 本测试在修复前必须为红。
 
-use render::{CpuRenderer, FontSettings, FontSpec, Palette, RenderOptions, Renderer};
+use render::{
+    CpuRenderer, FontSettings, FontSpec, Palette, RenderOptions, Renderer, SCROLLBAR_WIDTH,
+};
 use vt::Rgb;
 use vt::{Cell, CellWide, Cursor, CursorStyle, FrameSnapshot, Underline};
 
@@ -89,7 +91,7 @@ fn render_one(cells: Vec<Cell>, palette: Palette) -> (Vec<u32>, u32, u32, u32, u
         CpuRenderer::new(&settings(), RenderOptions::default(), palette).expect("CpuRenderer");
     let (cw, ch) = r.cell_metrics(1.0);
     let snap = snap_of(cells);
-    let pw = cw * snap.cols as u32;
+    let pw = cw * snap.cols as u32 + SCROLLBAR_WIDTH;
     r.render(&snap, pw, ch).expect("render");
     let fb = r.framebuffer().to_vec();
     (fb, pw, cw, ch, snap.cols as u32)
@@ -153,7 +155,7 @@ fn selection_keeps_inverse_style_correct() {
     r.set_selection(Some((0, 0, 0, 0, false)));
     let (cw, ch) = r.cell_metrics(1.0);
     let snap = snap_of(vec![c]);
-    let pw = cw * snap.cols as u32;
+    let pw = cw * snap.cols as u32 + SCROLLBAR_WIDTH;
     r.render(&snap, pw, ch).expect("render");
     let fb = r.framebuffer().to_vec();
     // 选区 + inverse：CPU 的 sel 覆盖后 fg=orig_bg(黑)、bg=orig_fg(白) → 白底黑字
@@ -181,7 +183,7 @@ fn cursor_block_on_inverse_cell_keeps_glyph_visible() {
     snap.cursor.y = 0;
     let mut r = CpuRenderer::new(&settings(), RenderOptions::default(), p).expect("CpuRenderer");
     let (cw, ch) = r.cell_metrics(1.0);
-    let pw = cw * snap.cols as u32;
+    let pw = cw * snap.cols as u32 + SCROLLBAR_WIDTH;
     r.render(&snap, pw, ch).expect("render");
     let fb = r.framebuffer().to_vec();
     // 光标块 = palette.cursor（默认黑），字符用 cursor_text（默认白）重画
@@ -215,7 +217,7 @@ fn inverse_cell_gpu_absolute_pixels() {
     let mut c = cell('H');
     c.inverse = true;
     let snap = snap_of(vec![c]);
-    let pw = cw * snap.cols as u32;
+    let pw = cw * snap.cols as u32 + SCROLLBAR_WIDTH;
     gpu.render(&snap, pw, ch).expect("gpu render");
     let rgba = gpu.framebuffer_rgba().to_vec();
     let (mut white, mut black) = (0usize, 0usize);

@@ -556,8 +556,8 @@ fn scroll_sequence_matches_full() {
     {
         let mut next = cur.clone();
         next.cells.rotate_right(5);
-        for y in 0..5 {
-            for (x, c) in next.cells[y].iter_mut().enumerate() {
+        for (y, row) in next.cells.iter_mut().enumerate().take(5) {
+            for (x, c) in row.iter_mut().enumerate() {
                 if c.wide == CellWide::Narrow {
                     c.chars = ((b'a' + ((y + x) % 26) as u8) as char).to_string();
                 }

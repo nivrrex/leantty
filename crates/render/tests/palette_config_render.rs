@@ -4,7 +4,7 @@
 //! **最终像素**：默认色反色块（ESC[7m）必须是"配置前景色作底、配置背景色作字"，
 //! 而不是 libghostty 内置默认色（#C5C8C6 一类）。
 
-use render::{CpuRenderer, FontSettings, FontSpec, RenderOptions, Renderer};
+use render::{CpuRenderer, FontSettings, FontSpec, RenderOptions, Renderer, SCROLLBAR_WIDTH};
 use vt::{Cell, CellWide, Cursor, CursorStyle, FrameSnapshot, Rgb, Underline, VtPalette};
 
 fn settings() -> FontSettings {
@@ -67,7 +67,7 @@ fn palette() -> (VtPalette, render::Palette) {
 fn render_frame(snap: &FrameSnapshot, rp: render::Palette) -> (Vec<u32>, u32, u32, u32, u32) {
     let mut r = CpuRenderer::new(&settings(), RenderOptions::default(), rp).expect("CpuRenderer");
     let (cw, ch) = r.cell_metrics(1.0);
-    let pw = cw * snap.cols as u32;
+    let pw = cw * snap.cols as u32 + SCROLLBAR_WIDTH;
     r.render(snap, pw, ch).expect("render");
     (r.framebuffer().to_vec(), pw, cw, ch, snap.cols as u32)
 }
@@ -165,9 +165,10 @@ fn bold_with_bright_maps_normal_to_bright_only_when_enabled() {
     };
     let mut r_on = CpuRenderer::new(&settings(), opts_on, rp).expect("r_on");
     let (cw, ch) = r_on.cell_metrics(1.0);
-    r_on.render(&snap, cw, ch).expect("render on");
+    r_on.render(&snap, cw + SCROLLBAR_WIDTH, ch)
+        .expect("render on");
     let fb_on = r_on.framebuffer().to_vec();
-    let bright = count(&fb_on, cw, cw, ch, 0, vt.bright[1]);
+    let bright = count(&fb_on, cw + SCROLLBAR_WIDTH, cw, ch, 0, vt.bright[1]);
     eprintln!("bold+bright 开启: bright[1] 像素={bright}");
     assert!(bright > 0, "开启时应映射为 bright[1]");
 
@@ -176,10 +177,12 @@ fn bold_with_bright_maps_normal_to_bright_only_when_enabled() {
         ..Default::default()
     };
     let mut r_off = CpuRenderer::new(&settings(), opts_off, rp).expect("r_off");
-    r_off.render(&snap, cw, ch).expect("render off");
+    r_off
+        .render(&snap, cw + SCROLLBAR_WIDTH, ch)
+        .expect("render off");
     let fb_off = r_off.framebuffer().to_vec();
-    let normal = count(&fb_off, cw, cw, ch, 0, vt.normal[1]);
-    let bright_off = count(&fb_off, cw, cw, ch, 0, vt.bright[1]);
+    let normal = count(&fb_off, cw + SCROLLBAR_WIDTH, cw, ch, 0, vt.normal[1]);
+    let bright_off = count(&fb_off, cw + SCROLLBAR_WIDTH, cw, ch, 0, vt.bright[1]);
     eprintln!("bold+bright 关闭: normal[1] 像素={normal} bright[1] 像素={bright_off}");
     assert!(normal > 0, "关闭时应保持 normal[1]");
     assert_eq!(bright_off, 0, "关闭时不得出现 bright[1]");

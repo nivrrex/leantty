@@ -307,7 +307,7 @@ impl GpuRenderer {
     ) -> Result<FrameInstances, Error> {
         let cols = u32::from(frame.cols).max(1);
         let rows = u32::from(frame.rows).max(1);
-        let cell_w = (pixel_w / cols).max(1);
+        let cell_w = crate::grid_cell_width(pixel_w, cols);
         let cell_h = (pixel_h / rows).max(1);
         let px = crate::px_from_pt(self.font_size, self.scale).max(0.1);
         let bg_default = rgb_to_u32(self.palette.primary_bg);
@@ -566,11 +566,12 @@ impl GpuRenderer {
                 let fg = rgb_to_u32(self.palette.primary_fg);
                 let mut x_cells = u32::from(layout.col);
                 let y = u32::from(layout.row) * cell_h;
+                let usable_w = pixel_w.saturating_sub(crate::SCROLLBAR_WIDTH);
                 for (idx, pc) in layout.cells.iter().enumerate() {
                     let px0 = x_cells * cell_w;
                     let span = u32::from(pc.width).max(1);
                     let area_w = cell_w * span;
-                    if px0 + area_w > pixel_w {
+                    if px0 + area_w > usable_w {
                         break;
                     }
                     let is_cursor = cursor_cell_idx == Some(idx);

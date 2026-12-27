@@ -83,6 +83,12 @@ pub enum Error {
 /// CPU 绘制、GPU 绘制、条带备份、app 命中测试共用该常量（唯一来源）。
 pub const SCROLLBAR_WIDTH: u32 = 12;
 
+/// 网格可用宽度：始终为右侧滚动条槽预留空间，避免窄窗口或大 padding 时
+/// `floor(窗口宽度 / cols)` 把格宽拉大、让末列落入滚动条覆盖区。
+fn grid_cell_width(pixel_width: u32, cols: u32) -> u32 {
+    (pixel_width.saturating_sub(SCROLLBAR_WIDTH) / cols.max(1)).max(1)
+}
+
 /// Linux 默认等宽字体 family。
 #[cfg(target_os = "linux")]
 pub const DEFAULT_FONT_FAMILY: &str = "monospace";
@@ -1038,7 +1044,7 @@ impl Renderer for CpuRenderer {
         let rows = u32::from(frame.rows).max(1);
         let cell_h = (pixel_height / rows).max(1);
         let ctx = RowDrawCtx {
-            cell_w: (pixel_width / cols).max(1),
+            cell_w: grid_cell_width(pixel_width, cols),
             cell_h,
             px,
             bg_default: rgb_to_u32(self.palette.primary_bg),
@@ -1199,11 +1205,12 @@ impl CpuRenderer {
         let y = u32::from(layout.row) * cell_h;
         let gamma = self.options.text_gamma;
         let baseline = self.baseline_px(px, cell_h);
+        let usable_width = self.fb_width.saturating_sub(SCROLLBAR_WIDTH);
         for (idx, pc) in layout.cells.iter().enumerate() {
             let px0 = x_cells * cell_w;
             let span = u32::from(pc.width).max(1);
             let area_w = cell_w * span;
-            if px0 + area_w > self.fb_width {
+            if px0 + area_w > usable_width {
                 break;
             }
             let is_cursor = cursor_cell_idx == Some(idx);
